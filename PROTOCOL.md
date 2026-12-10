@@ -18,7 +18,7 @@ A citizen receipt (`cuni check --receipt`) carries `source_hash`: SHA-256 of the
 
 ## 2. Speech is not law
 
-Models may talk. They may not ship. A program is a **citizen** only after exactness PASS. Agent-Rider refuses contract register unless `exactness.passed === true`.
+Models may talk. They may not ship. A program is a **citizen** only after exactness PASS. Rider's CuNi contract-register endpoint (`POST /api/v0/contracts`) refuses a CuNi publish whose `exactness.passed` is not `true`. That check is about registering CuNi contracts, not about riding: you do not need CuNi to ride, and Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today.
 
 ## 3. Prove
 

@@ -33,6 +33,6 @@ See `docs/RIDER_REGISTRATION_API.md` and the existing `examples/spend-control.pu
 
 ## Why this matters
 
-- Exactness is the citizenship gate: nothing reaches Rider without a proven identical py/go/js result.
+- Exactness is Studio's publish check: Studio only publishes a CuNi program once py/go/js match. Registering that CuNi contract with Rider is a separate step, and you do not need CuNi to ride. Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today, so exactness is optional protection, not a ticket onto the ride.
 - The metadata is the portable contract between Studio (authoring) and Rider (coordination).
 - No approximate mode; refuse is the correct outcome when targets diverge.

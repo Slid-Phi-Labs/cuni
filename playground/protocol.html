@@ -50,7 +50,7 @@
       <dt>native seats</dt>
       <dd>py, go, js, ts, c, cpp, rs — others still emit+run (Python lowering)</dd>
       <dt>Rider</dt>
-      <dd>refuses register unless <code>exactness.passed === true</code> and the claimed hash matches</dd>
+      <dd>its CuNi contract register (<code>POST /api/v0/contracts</code>) refuses a CuNi publish unless <code>exactness.passed === true</code>, and refuses register if the claimed hash does not match the source. Riding does not need CuNi PASS: Rider's require-PASS flag (<code>CUNI_STUDIO_PASS_REQUIRED</code>) is off today.</dd>
       <dt>install</dt>
       <dd><code>cargo install cuni  # or --git … --tag v0.10.2</code></dd>
       <dt>not</dt>

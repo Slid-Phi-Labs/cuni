@@ -42,7 +42,7 @@ This is the Studio default (`spend-control`). You should see **exactness PASS** 
 
 ## Teaching point
 
-Exactness is not “mostly the same.” It is byte-identical behavior on every supported target — or the program is refused. That is the citizenship gate for Agent-Rider.
+Exactness is not “mostly the same.” It is byte-identical behavior on every supported target — or the program is refused. That proof is optional protection you can bring to Agent-Rider, not a ticket to ride. You do not need CuNi to ride, and Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today.
 
 ## Fix-it polish (v0.1.9 / Studio)
 

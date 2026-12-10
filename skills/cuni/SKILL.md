@@ -15,7 +15,8 @@ between runtimes, no surprises.
 
 53 catalog seats: 45 native plus 8 lowerings (5 Python: swift, m, vb, st, hack;
 3 onchain: vy, move, cairo). Agent Rider uses CuNi `link` contracts as its
-standard interop mechanism and requires exactness before a policy can run.
+standard interop mechanism. You do not need CuNi to ride: CuNi exactness is optional
+protection, and Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today.
 
 ## Install
 

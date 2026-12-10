@@ -11,7 +11,7 @@ Related: [`E2E_STUDIO_RIDER.md`](./E2E_STUDIO_RIDER.md) · [`RIDER_CUTOVER.md`](
 
 ## What this is
 
-CuNi **Translate** (Studio exactness) mints a **citizen receipt**. Rider **Fund** (hop settle via XPay) and **Execute** (contract register / job accept) should refuse when that receipt does not PASS.
+CuNi **Translate** (Studio exactness) mints a **citizen receipt**. Rider **Fund** (hop settle via XPay) and **Execute** (contract register / job accept) are designed to be able to refuse when that receipt does not PASS. Honesty: Rider's CuNi contract-register endpoint (`POST /api/v0/contracts`) does refuse a CuNi publish whose `exactness.passed` is not `true`, but riding itself does not need CuNi PASS, and Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today.
 
 PASS fields:
 

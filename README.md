@@ -25,7 +25,7 @@ CuNi eliminates that whole class of problem. You write one source file. CuNi can
 
 The refusal is the product. Other tools try to paper over differences. CuNi treats a difference as a failed build.
 
-This is why Agent Rider runs on CuNi. In a world where AI agents write and execute code across systems, "close enough" is how things break. Rider requires CuNi's exactness proof before an agent's policy is allowed to run: same behavior everywhere, or it doesn't run.
+This is why Agent Rider can lean on CuNi. In a world where AI agents write and execute code across systems, "close enough" is how things break. You do not need CuNi to ride, though. CuNi exactness is optional protection: when you want a same-stdout receipt, you can add it. Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) stays off for now, so agents ride either way. We are not claiming a live "must PASS to ride" gate.
 
 ## Trust Provable, in all things
 
@@ -125,7 +125,7 @@ They fit together like this:
 
 1. Write critical agent policies and skills in CuNi (inside the Studio).
 2. Verify them with the exactness checker — the same logic produces the same results on every supported runtime.
-3. Deploy into Agent-Rider. Rider uses CuNi `link` contracts as the standard interop mechanism and requires exactness before a policy can run.
+3. Deploy into Agent-Rider. Rider uses CuNi `link` contracts as the standard interop mechanism. Exactness is optional protection here too: you can attach a CuNi PASS receipt if you want one, but Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) stays off for now, and you do not need CuNi to ride.
 
 Result: agents can be implemented in the language that is most convenient, while the parts that matter for consistency and trust remain portable and verified.
 

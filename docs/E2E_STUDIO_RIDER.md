@@ -58,7 +58,7 @@ curl -s -X POST https://spl-cuni-studio.fly.dev/api/publish \
 
 ## Rules
 
-- Rider only accepts `exactness.passed === true` (Studio enforces before POST).
+- Rider's CuNi contract-register endpoint (`POST /api/v0/contracts`) refuses a CuNi publish unless `exactness.passed === true` (Studio enforces before POST). Riding does not need CuNi PASS: Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today.
 - Idempotent on `sourceHash` on Rider.
 - Local stub remains if remote is down.
 

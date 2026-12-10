@@ -65,7 +65,7 @@ fly secrets set CUNI_RIDER_URL=https://agentrider.fly.dev -a cuni-studio
 5. Local stub still available at `/api/rider/register` as fallback
 
 ## Rules (unchanged)
-- `exactness.passed` must be `true` or Rider refuses
+- A CuNi publish with `exactness.passed` not `true` is refused by Rider's CuNi contract-register endpoint (`POST /api/v0/contracts`). Riding does not need CuNi PASS: Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today.
 - Idempotent on `sourceHash`
 
 ## Citizen receipt push (2026-09-24)

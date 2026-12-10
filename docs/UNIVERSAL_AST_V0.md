@@ -84,7 +84,9 @@ Translate (CuNi)          Fund (Rider / XPay)         Execute (Rider)
         ├─ exactness.passed
         └─ per-seat native | lowering
         │
-        └──────────────►  gate: refuse register unless PASS
+        └──────────────►  CuNi contract register refuses a publish
+                          whose exactness.passed is not true
+                          (riding itself does not need PASS)
                           POST /api/v0/contracts
                           (Studio stub: POST /api/rider/register)
                           SettleHop later (Rider)
@@ -97,10 +99,10 @@ Translate (CuNi)          Fund (Rider / XPay)         Execute (Rider)
 | Field | Role |
 |-------|------|
 | `source_hash` | Program identity — the hash, not the path. Mismatch → refuse. |
-| `exactness.passed` | Citizenship. Must be `true` or Rider refuses contract register. |
+| `exactness.passed` | Citizenship. A CuNi contract with `exactness.passed` not `true` is refused by Rider's CuNi contract-register endpoint (`POST /api/v0/contracts`). Riding does not need CuNi PASS: Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today. |
 | Seat marks (`native` / `lowering`) | Honesty in the receipt; not a license to approximate. |
 
-**Law:** CuNi output that Rider refuses without PASS is not a citizen. Speech is not law — models may talk; they may not ship. See `PROTOCOL.md` §2 and `docs/RIDER_REGISTRATION_API.md`.
+**Law:** CuNi output without PASS is not a citizen, and Rider's CuNi contract-register endpoint (`POST /api/v0/contracts`) refuses it. That is about registering CuNi contracts, not about riding: you do not need CuNi to ride, and Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today. Speech is not law — models may talk; they may not ship. See `PROTOCOL.md` §2 and `docs/RIDER_REGISTRATION_API.md`.
 
 Studio / Publish today gates `py,go,js` (Fly image). Full catalog exactness remains the CLI / CI law. That split is **gate alignment**, not approximate mode.
 
@@ -142,5 +144,5 @@ Point at existing code; grow incrementally:
 - Track B design doc only — **no merge assumed** until GREEN.
 - Honesty: **53 catalog; 45 native; Studio gate py/go/js; 8 lowerings.**
 - Oddity matrix prefers **hard-fail**.
-- Rider funds/executes only PASS citizens (`source_hash` + `exactness.passed`).
+- Rider's optional strict citizen-receipt mode (`CUNI_CITIZEN_RECEIPT_REQUIRED`) would make it refuse a missing or failing receipt (`source_hash` + `exactness.passed`) on settle / claim / contracts; it is off by default. Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is also off today, so you do not need CuNi to ride.
 - IR milestones are incremental; **IR is not done.**

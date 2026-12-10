@@ -94,7 +94,7 @@ IR sketch obligations:
 
 - Preserve observability needed for **one gold stdout** comparison.
 - Preserve ability to **refuse** (no approximate mode).
-- Preserve seat marks through to citizen receipt → Rider `POST /api/v0/contracts` (refuse without PASS).
+- Preserve seat marks through to citizen receipt → Rider `POST /api/v0/contracts` (CuNi contract register refuses a publish without PASS; riding does not need CuNi PASS, and Rider's require-PASS flag `CUNI_STUDIO_PASS_REQUIRED` is off today).
 
 Studio gate **py/go/js** is hosted-gate alignment, not a claim that other natives are absent or that lowering is native.
 

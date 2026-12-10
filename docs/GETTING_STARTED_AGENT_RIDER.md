@@ -10,7 +10,7 @@ They fit together like this:
 
 1. **Write** critical agent policies and skills in CuNi (inside the free [Studio](https://spl-cuni-studio.fly.dev/)).
 2. **Verify** them with the exactness checker — the same logic produces the same results on every supported runtime.
-3. **Deploy** into Agent-Rider. Rider uses CuNi `link` contracts as the standard interop mechanism and requires exactness before a policy can run.
+3. **Deploy** into Agent-Rider. Rider uses CuNi `link` contracts as the standard interop mechanism. Exactness is optional protection here: you can attach a CuNi PASS receipt if you want one, but Rider's require-PASS flag (`CUNI_STUDIO_PASS_REQUIRED`) is off today, and you do not need CuNi to ride.
 
 ## Try it in 90 seconds
 

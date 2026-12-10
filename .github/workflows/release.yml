@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # CuNi release matrix: on tag push v*, or workflow_dispatch of an
 # existing tag, build the four release binaries, package each as
-# cuni-{version}-{target}.tar.gz (binary at archive root — this must
-# match [package.metadata.binstall] pkg-url/bin-dir/pkg-fmt in
-# Cargo.toml), checksum, and attach everything to the GitHub release.
+# cuni-{version}-{target}.tar.gz (binary at archive root — cuni.exe on
+# Windows), checksum, and attach everything to the GitHub release.
 #
 # workflow_dispatch checks out the given tag and publishes to that
 # tag. It does not move or recreate the tag. Use this when the
@@ -45,6 +44,11 @@ jobs:
             os: macos-15-intel
           - target: aarch64-apple-darwin
             os: macos-15
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,9 +85,11 @@ jobs:
           version="${RELEASE_TAG#v}"
           target="${{ matrix.target }}"
           name="cuni-${version}-${target}"
+          bin="cuni"
+          if [ "$target" = "x86_64-pc-windows-msvc" ]; then bin="cuni.exe"; fi
           mkdir -p "pkg/${name}"
-          cp "target/${target}/release/cuni" "pkg/${name}/cuni"
-          tar czf "${name}.tar.gz" -C "pkg/${name}" cuni
+          cp "target/${target}/release/${bin}" "pkg/${name}/${bin}"
+          tar czf "${name}.tar.gz" -C "pkg/${name}" "$bin"
           shasum -a 256 "${name}.tar.gz" > "SHA256SUMS-${target}.txt"
           cat "SHA256SUMS-${target}.txt"
 

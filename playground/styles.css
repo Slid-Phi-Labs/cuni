@@ -1,19 +1,19 @@
 :root {
-  --bg: #071018;
-  --panel: #0c1826;
-  --panel2: #09131e;
-  --border: rgba(196, 163, 90, 0.3);
-  --border-dim: rgba(196, 163, 90, 0.14);
-  --text: #e6edf4;
-  --muted: #8b97a6;
-  --accent: #c4a35a;
-  --gold: #9a7b2f;
-  --gold-line: #c4a35a;
-  --teal: #7ec9c6;
-  --navy: #0f1c2e;
-  --good: #3dd68c;
-  --bad: #ff6b7a;
-  --warn: #ffc857;
+  --bg: #faf7f1;
+  --panel: #fffdf8;
+  --panel2: #f3ecdf;
+  --border: #c9bda9;
+  --border-dim: #ddd4c5;
+  --text: #161411;
+  --muted: #625749;
+  --accent: #75510d;
+  --gold: #7a5610;
+  --gold-line: #f5c85a;
+  --teal: #75510d;
+  --navy: #171614;
+  --good: #21603e;
+  --bad: #a53125;
+  --warn: #79510c;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --sans: Inter, system-ui, -apple-system, sans-serif;
   --radius: 3px;
@@ -26,10 +26,7 @@ html,
 body {
   margin: 0;
   min-height: 100%;
-  background:
-    linear-gradient(180deg, rgba(7, 16, 24, 0.94), rgba(7, 16, 24, 0.98)),
-    url("https://www.slidphilabs.com/assets/home-bg.jpg") 50% 18% / cover no-repeat fixed,
-    var(--bg);
+  background: #e4d9c6;
   color: var(--text);
   font-family: var(--sans);
   font-size: 14px;
@@ -850,3 +847,20 @@ button.ghost {
   .stamp, .stamp.pass, .stamp.fail { transform: none; }
   .stamp.ink { animation: none; }
 }
+
+/* Shared paper cells, gold rules and display typography from the lab homepage. */
+.top, .pane { background: var(--panel); border-top: 3px solid var(--gold-line); }
+.top h1, .pane-head h2, .contracts-title { font-family: Georgia, "Times New Roman", serif; font-weight: 500; -webkit-text-stroke: .025em var(--gold); paint-order: stroke fill; }
+.contract-rail, .mode-bar, .hash-row, .seat, .seat-interp, .book-list, .contracts-list { background: var(--panel2); }
+.seat-body, .book-body, .contract-row, .spl-ticker b { color: var(--text); }
+.spl-ticker b, .spl-ticker span { color: #faf7f1; }
+.book-tab.active, .book-form textarea { background: var(--panel); color: var(--text); }
+#source, .code { background: #171614; color: #fffdf8; }
+::selection { background: #f5c85a; color: #161411; }
+:focus-visible { outline: 2px solid #75510d; outline-offset: 2px; }
+
+.lab-mast { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1.5rem; padding: .5rem clamp(1rem, 3vw, 3rem); background: #fffdf8; color: #161411; border-bottom: 2px solid #f5c85a; }
+.lab-mast img { display: block; width: auto; height: 3.375rem; }
+.lab-mast nav { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem clamp(.65rem,2vw,1.65rem); }
+.lab-mast nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font: 700 .82rem/1.25 Arial, sans-serif; color: #161411; text-decoration: none; }
+.lab-mast nav a:hover, .lab-mast nav a:focus-visible { color: #75510d; text-decoration: underline; text-underline-offset: .25em; }

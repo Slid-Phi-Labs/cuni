@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="82" viewBox="0 0 300 82" role="img" aria-labelledby="title desc">
+  <title id="title">CuNi</title>
+  <desc id="desc">CuNi by Slid Phi Labs</desc>
+  <g fill="#071018" stroke="#e8c547" stroke-linejoin="round" paint-order="stroke fill">
+    <text x="150" y="55" text-anchor="middle" font-family="Arial Narrow, Arial, sans-serif" font-size="55" font-weight="800" letter-spacing="1.4" stroke-width="2.4">CuNi</text>
+  </g>
+  <text x="150" y="77" text-anchor="middle" fill="#f5e6a3" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="4.1">SLID PHI LABS</text>
+</svg>

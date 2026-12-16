@@ -89,6 +89,7 @@ PHI_REST = PhiRest(
         "protocol.json",
         "protocol.html",
         "protocol-card.jpg",
+        "brand/cuni-wordmark.svg",
         ".well-known/cuni-protocol.json",
     ],
 )

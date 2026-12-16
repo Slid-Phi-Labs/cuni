@@ -38,8 +38,8 @@ i[data-icon]{display:inline-flex;flex:none}
 .skip:focus{position:fixed;top:8px;left:8px;background:white;padding:12px;z-index:100}
 .rail{position:fixed;inset:0 auto 0 0;width:var(--rail);display:flex;flex-direction:column;background:#191e21;color:#d2d7d7;z-index:10;overflow:auto}
 .identity{padding:0 25px;min-height:82px;display:flex;align-items:center;justify-content:space-between}
-.wordmark{font-size:26px;font-weight:700;letter-spacing:-1.25px;color:#fff;gap:11px}
-.wordmark svg{width:31px;height:32px}
+.wordmark{display:block;color:#fff;line-height:0}
+.wordmark img{display:block;width:150px;height:auto}
 .wordmark:hover{text-decoration:none}
 .mobile-nav{display:none}
 #navigation{flex:1;display:flex;flex-direction:column;padding:0 15px 16px}
@@ -191,8 +191,7 @@ kbd{border:1px solid #555e5e;border-radius:5px;padding:2px 5px;font-size:11px}
   :root{--rail:0px}
   .rail{position:relative;width:auto;overflow:visible}
   .identity{min-height:62px;padding-inline:var(--pad)}
-  .wordmark{font-size:22px}
-  .wordmark svg{height:26px;width:26px}
+  .wordmark img{width:138px}
   .mobile-nav{display:flex;color:white;background:#2a3033;border-color:#484f51}
   .mobile-nav:hover{background:#383f42}
   #navigation{display:none}

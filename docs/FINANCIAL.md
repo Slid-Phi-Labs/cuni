@@ -134,7 +134,7 @@ ground truth: the types refuse to be approximate.
 
 ## Pricing
 
-Hosted verification: **$0.10/check** — submit a law and an implementation,
+Hosted verification: **$0.05/check** — submit a law and an implementation,
 get back the signed receipt without running toolchains yourself. The
 `cuni` CLI itself is open source (AGPL-3.0-or-later) and the audit command
 runs fully locally.

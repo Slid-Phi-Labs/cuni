@@ -61,10 +61,10 @@ const els = {
 
 const GATE = ["py", "go", "js"];
 const EMPTY = {
-  py: "n/a — Run exactness to fill this seat",
-  go: "n/a — Run exactness to fill this seat",
-  js: "n/a — Run exactness to fill this seat",
-  interp: "Run for instant stdout. Same answer as the gate.",
+  py: "",
+  go: "",
+  js: "",
+  interp: "",
   lang: "Emit or Run exactness to fill the catalog artifact.",
   log: "Check log appears after Check or Run exactness.",
 };
@@ -82,11 +82,19 @@ let lastStdout = { py: undefined, go: undefined, js: undefined, interp: undefine
 let lastErrors = {};
 let lastExactness = "";
 
-const DEFAULT_SOURCE =
-  "def greet(name: str) -> str do\n    ret `hello ${name}`\nend\n\nsay(greet(\"CuNi\"))\nsay(1 + 2 * 3)\n";
+const DEFAULT_SOURCE = `# Compare three runtimes
+def double(n: int) -> int do
+    ret n * 2
+end
+
+say("Hello, CuNi")
+say(double(21))
+say(1 + 2 * 3)
+`;
 
 const BANK_SOURCE =
   "def add(a, b):\n    return a + b\n\nprint(add(2, 3))\n";
+
 
 function actionButtons() {
   return [els.run, els.emit, els.check, els.exec, els.publish].filter(Boolean);
@@ -189,7 +197,9 @@ function renderHash(h, kind) {
 }
 
 async function refreshLiveHash() {
-  const h = await sha256(els.source.value || "");
+  const source = els.source.value;
+  const h = await sha256(source);
+  if (source !== els.source.value) return;
   if (!h) {
     renderHash("—", "live");
     return;
@@ -285,6 +295,7 @@ function fillLangPick(langs) {
 }
 
 function showPickedLang() {
+  if (mode === "bank") return;
   const key = els.langPick && els.langPick.value;
   const text =
     (key && lastLangs[key]) || lastLangs["py.py"] || lastLangs["out.py"] || "";
@@ -351,7 +362,7 @@ function renderSeats(data) {
       else setSeatState(k, "ok", "stdout");
     } else {
       fillSeatBody(k, undefined, EMPTY[k]);
-      setSeatState(k, "", "n/a");
+      setSeatState(k, "", "Waiting");
     }
   }
 
@@ -369,7 +380,7 @@ function renderSeats(data) {
     );
   } else {
     fillSeatBody("interp", undefined, EMPTY.interp);
-    setSeatState("interp", "", "same answer, instant");
+    setSeatState("interp", "", "Waiting");
   }
 
   if (els.out.stdout) {
@@ -431,6 +442,7 @@ function setOutputs(data) {
 function selectTab(name) {
   document.querySelectorAll(".tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.tab === name);
+    t.setAttribute("aria-pressed", String(t.dataset.tab === name));
   });
   document.querySelectorAll(".code").forEach((p) => p.classList.remove("active"));
   if (name === "stdout") {
@@ -443,6 +455,7 @@ function selectTab(name) {
 function selectBook(name) {
   document.querySelectorAll(".book-tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.book === name);
+    t.setAttribute("aria-pressed", String(t.dataset.book === name));
   });
   document.querySelectorAll(".book-panel").forEach((p) => p.classList.remove("active"));
   $(name === "notelog" ? "panel-notelog" : "panel-critic").classList.add("active");
@@ -577,7 +590,7 @@ async function loadExamples() {
   els.example.innerHTML = "";
   const blank = document.createElement("option");
   blank.value = "";
-  blank.textContent = "— starter —";
+  blank.textContent = "Starter program";
   els.example.appendChild(blank);
   for (const ex of examples) {
     const o = document.createElement("option");
@@ -585,15 +598,7 @@ async function loadExamples() {
     o.textContent = ex.name;
     els.example.appendChild(o);
   }
-  const preferred =
-    examples.find((e) => e.id === "spend-control") ||
-    examples.find((e) => e.id === "full");
-  if (preferred) {
-    els.example.value = preferred.id;
-    els.source.value = preferred.source;
-  } else {
-    els.source.value = DEFAULT_SOURCE;
-  }
+  paintSource();
   void refreshLiveHash();
 }
 
@@ -662,6 +667,7 @@ function applyVerdict(data) {
 }
 
 async function invoke(path, label) {
+  const revision = viewRevision;
   if (running) return;
   running = true;
   actionButtons().forEach((b) => {
@@ -691,15 +697,14 @@ async function invoke(path, label) {
       body: JSON.stringify({ source: els.source.value }),
     });
     const data = await r.json();
-    if (!r.ok && !data.py && !data.error) {
-      throw new Error(data.error || `HTTP ${r.status}`);
-    }
-
+    if (revision !== viewRevision) return;
+    if (!r.ok && !data.phase) throw new Error(data.error || `HTTP ${r.status}`);
     setOutputs(data);
     applyVerdict(data);
     await refreshBooks();
     void loadHealth();
   } catch (e) {
+    if (revision !== viewRevision) return;
     setStatus("fail", "error");
     setStamp("fail", "FAIL", "request");
     showError(String(e));
@@ -714,24 +719,35 @@ async function invoke(path, label) {
 }
 
 function setMode(next) {
-  const prev = mode;
-  mode = next;
-  document.querySelectorAll(".mode-tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.mode === next);
-    t.setAttribute("aria-selected", t.dataset.mode === next ? "true" : "false");
-  });
+  if (mode !== next) {
+    viewRevision++;
+    drafts[mode] = els.source.value;
+    els.source.value = drafts[next];
+    els.source.setSelectionRange(0,0);
+    mode = next;
+    checkedHash = "";
+    lastLangs = {};
+    lastStdout = {};
+    lastErrors = {};
+    lastExactness = "";
+    els.out.lang.textContent = els.out.stdout.textContent = "";
+    renderSeats({});
+    setStamp("idle","IDLE","no check");
+    setStatus("idle","idle");
+    setSummary("");
+    showError("");
+    selectTab("lang");
+    paintSource();
+    void refreshLiveHash();
+  }
+  document.querySelector(".tab-lang").hidden = mode === "bank";
   els.modePlay.classList.toggle("hidden", next !== "play");
   if (els.modeBank) els.modeBank.classList.toggle("hidden", next !== "bank");
   els.modeAgent.classList.toggle("hidden", next !== "agent");
-  if (next === "bank" && prev !== "bank" && els.source.value === DEFAULT_SOURCE) {
-    els.source.value = BANK_SOURCE;
-  }
-  if (next !== "bank" && prev === "bank" && els.source.value === BANK_SOURCE) {
-    els.source.value = DEFAULT_SOURCE;
-  }
 }
 
 async function bankPaste() {
+  const revision = viewRevision;
   if (running) return;
   running = true;
   actionButtons().forEach((b) => {
@@ -752,6 +768,7 @@ async function bankPaste() {
       }),
     });
     const data = await r.json();
+    if (revision !== viewRevision) return;
     setSummary(data.summary || data.error || "", data.ok ? "pass" : "fail");
     if (els.out.lang) els.out.lang.textContent = data.artifact || "";
     selectTab("lang");
@@ -765,6 +782,7 @@ async function bankPaste() {
       showError(data.error || "bank refuse");
     }
   } catch (e) {
+    if (revision !== viewRevision) return;
     setStamp("fail", "FAIL", "bank");
     showError(String(e));
   } finally {
@@ -797,6 +815,7 @@ async function loadAgentSkills() {
 }
 
 async function agentRun() {
+  const revision = viewRevision;
   if (running) return;
   running = true;
   els.agentRun.disabled = true;
@@ -814,7 +833,8 @@ async function agentRun() {
       }),
     });
     const data = await r.json();
-    if (data.source) els.source.value = data.source;
+    if (revision !== viewRevision) return;
+    if (data.source && mode === "agent") { els.source.value = data.source; paintSource(); }
     setOutputs({
       phase: "run",
       py: data.py,
@@ -856,6 +876,7 @@ async function agentRun() {
       selectBook("critic");
     }
   } catch (e) {
+    if (revision !== viewRevision) return;
     setStatus("fail", "error");
     setStamp("fail", "FAIL", "request");
     showError(String(e));
@@ -867,6 +888,7 @@ async function agentRun() {
 }
 
 async function agentPropose() {
+  const revision = viewRevision;
   if (running) return;
   running = true;
   setStatus("run", "propose…");
@@ -880,7 +902,9 @@ async function agentPropose() {
       body: JSON.stringify({ source: els.source.value }),
     });
     const data = await r.json();
+    if (revision !== viewRevision) return;
     await refreshBooks();
+    if (revision !== viewRevision) return;
     setOutputs({
       phase: "check",
       py: "",
@@ -906,6 +930,7 @@ async function agentPropose() {
     }
     selectTab("stdout");
   } catch (e) {
+    if (revision !== viewRevision) return;
     setStatus("fail", "error");
     setStamp("fail", "FAIL", "request");
     showError(String(e));
@@ -916,6 +941,7 @@ async function agentPropose() {
 }
 
 async function agentAdopt() {
+  const revision = viewRevision;
   if (running) return;
   const source = els.source.value || lastProposeSource;
   const name = prompt("Adopt skill name (alnum/_):", "my_skill");
@@ -929,7 +955,9 @@ async function agentAdopt() {
       body: JSON.stringify({ source, name }),
     });
     const data = await r.json();
+    if (revision !== viewRevision) return;
     await refreshBooks();
+    if (revision !== viewRevision) return;
     if (data.adopted) {
       setStamp("pass", "PASS", "adopted");
       setStatus("pass", "adopted");
@@ -969,6 +997,7 @@ function downloadPublishJson(meta, storedName) {
 }
 
 async function publishToRider() {
+  const revision = viewRevision;
   if (running) return;
   running = true;
   actionButtons().forEach((b) => {
@@ -984,6 +1013,7 @@ async function publishToRider() {
       body: JSON.stringify({ source: els.source.value }),
     });
     const data = await r.json();
+    if (revision !== viewRevision) return;
     if (!r.ok || !data.ok) {
       setStamp("fail", "FAIL", "publish");
       setStatus("fail", "publish refused");
@@ -1021,6 +1051,7 @@ async function publishToRider() {
     selectTab("lang");
     await refreshBooks();
   } catch (e) {
+    if (revision !== viewRevision) return;
     setStatus("fail", "error");
     setStamp("fail", "FAIL", "request");
     showError(String(e));
@@ -1034,20 +1065,9 @@ async function publishToRider() {
 }
 
 function wire() {
-  document.querySelectorAll(".mode-tab").forEach((t) => {
-    t.addEventListener("click", () => {
-      setMode(t.dataset.mode);
-      if (t.dataset.mode === "agent") void loadAgentSkills();
-      if (t.dataset.mode === "bank" && location.hash !== "#bank") {
-        history.replaceState(null, "", "#bank");
-      }
-    });
-  });
   if (els.bankPaste) {
     els.bankPaste.addEventListener("click", () => void bankPaste());
   }
-  if (location.hash === "#bank") setMode("bank");
-
   els.run.addEventListener("click", () => void invoke("/api/run", "exactness"));
   if (els.exec) {
     els.exec.addEventListener("click", () => void invoke("/api/exec", "interpreter"));
@@ -1077,6 +1097,7 @@ function wire() {
       const ex = examples.find((e) => e.id === id);
       if (ex) els.source.value = ex.source;
     }
+    els.source.setSelectionRange(0,0);
     void refreshLiveHash();
   });
   document.querySelectorAll(".tab").forEach((t) => {
@@ -1097,7 +1118,7 @@ function wire() {
   }
   if (els.hashCopy) {
     els.hashCopy.addEventListener("click", async () => {
-      const h = liveHash || (els.sourceHash && els.sourceHash.textContent) || "";
+      const h = await sha256(els.source.value);
       if (!h || h === "—") return;
       try {
         await navigator.clipboard.writeText(h);
@@ -1106,7 +1127,7 @@ function wire() {
           els.hashCopy.textContent = "Copy";
         }, 1200);
       } catch (_) {
-        els.hashCopy.textContent = "—";
+        notifyUser("Clipboard unavailable. Select the source hash to copy it.");
       }
     });
   }
@@ -1165,10 +1186,233 @@ function initEmpty() {
   setStamp("idle", "IDLE", "no check");
 }
 
+// Each arm has its own address. Studio and Bank share the hosted editor.
+const repo = "https://github.com/Slid-Phi-Labs/CuNIverse/blob/master/";
+const arms = {
+  studio: ["Studio", "Write CuNi and compare the output across Python, Go and JavaScript.", "playground/README.md"],
+  bank: ["Bank", "Translate Python or CuNi and verify the result against the original.", "docs/BANK.md"],
+  in: ["Kingdom / In", "Import a program into CuNi and check its behavior.", "docs/KINGDOM.md",
+    "Import source", "Pick the source language and put your file in the current directory.", "",
+    "The compiler accepts supported language subsets and refuses unsupported constructs. Check the resulting main.cuni before using it.", "exactness"],
+  agent: ["Agent", "Run a skill or propose a law for exactness review.", "examples/agent/README.md"],
+  audit: ["Audit", "Check an implementation against a financial law and file a signed receipt.", "docs/FINANCIAL.md",
+    "Prepare an audit", "Download your Studio law as main.cuni. Put it beside the implementation and use your existing local signing key.",
+    "cuni audit main.cuni --against implementation.py --signer auditor-name.key --out receipt.json",
+    "Run the command in your project directory. A pass or a refusal produces a receipt. Keep the signing key on your machine.", "transparency"],
+  onchain: ["Onchain", "Generate a contract and its runnable logic reference.", "docs/ONCHAIN.md",
+    "Choose a chain profile", "Download your Studio source, then run these commands with the CuNi CLI.",
+    "", "The first command emits the contract shell. The second emits the reference for the logic core. Check the shell separately with the chain’s toolchain before deployment.", "exactness"],
+  exactness: ["Exactness", "Check whether each runtime produces identical output.", "exactness/README.md",
+    "Compare runtime output", "Select runtimes installed on your computer and download the current Studio source.",
+    "", "Review the output for each runtime. A missing toolchain cannot establish agreement. For a hosted comparison, return to Studio and choose Run exactness.", "studio"],
+  transparency: ["Transparency", "Verify that a signed receipt appears in the public log.", "transparency/README.md",
+    "Verify a receipt", "From a CuNIverse checkout, place receipt.json in the transparency directory and run the verifier locally.",
+    "cd transparency\n./verify.sh receipt.json",
+    "The verifier checks the signature and inclusion proof. Inclusion confirms that the receipt was recorded. It does not establish the truth of its claim.", "audit"],
+  tap: ["Tap", "Install the CuNi compiler and use the same tools from your terminal.", "homebrew/README.md",
+    "Install CuNi", "Choose the package manager you use locally.",
+    "", "Run the version check to confirm that your shell can find the compiler. You can then check a file downloaded from Studio.", "exactness"],
+};
+const profiles = {
+  "ink! · Polkadot": ["ink","rs","rs"], "Move · Aptos / Sui": ["move","move","py"],
+  "Vyper · EVM": ["vyper","vy","py"], "Cairo · Starknet": ["cairo","cairo","py"],
+  "Clarity · Stacks": ["clarity","clar","py"], "Cadence · Flow": ["cadence","cdc","py"],
+};
+function buildTool(key) {
+  const [, , doc, title, intro, command, notes, next] = arms[key];
+  $("tool-title").textContent = title;
+  $("tool-intro").textContent = intro;
+  $("tool-notes").textContent = notes;
+  $("tool-doc").href = repo + doc;
+  $("tool-next").href = "#" + next;
+  $("tool-next").textContent = "Open " + arms[next][0] + " →";
+  $("save-source").hidden = !["audit","exactness","onchain"].includes(key);
+  const opts = $("tool-options"), code = $("tool-command");
+  opts.replaceChildren();
+  code.textContent = command;
+  function choose(name, values, makeCommand) {
+    const select = document.createElement("select");
+    select.setAttribute("aria-label",name);
+    for (const value of values) select.add(new Option(value,value));
+    opts.append(select);
+    const update = () => { code.textContent = makeCommand(select.value); };
+    select.addEventListener("change",update);
+    update();
+  }
+  if (key === "onchain") choose("Chain profile",Object.keys(profiles),value => {
+    const [flag,ext,ref] = profiles[value];
+    return `cuni main.cuni --emit-${flag} contract.${ext}\ncuni main.cuni --emit-${flag}-ref reference.${ref}`;
+  });
+  if (key === "in") choose("Source file extension",["py","go","js","ts","c","cpp","rs","awk","pl","sh","sql","wat"],
+    ext => `cuni ingest source.${ext} -o main.cuni\ncuni check main.cuni --only py,go,js`);
+  if (key === "tap") choose("Install method",["Homebrew","Cargo"],value =>
+    (value === "Homebrew" ? "brew install ceedot-rock/cuni/cuni" : "cargo install cuni") + "\ncuni version");
+  if (key === "exactness") {
+    const update = () => {
+      const ids = [...opts.querySelectorAll("input:checked")].map(el => el.value);
+      code.textContent = ids.length ? "cuni check main.cuni --only " + ids.join(",") : "Select a runtime.";
+      $("copy-command").disabled = !ids.length;
+    };
+    for (const [id,name] of Object.entries({py:"Python",go:"Go",js:"JavaScript",rs:"Rust",c:"C",cpp:"C++"})) {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = id;
+      box.checked = GATE.includes(id);
+      box.addEventListener("change",update);
+      label.append(box,name);
+      opts.append(label);
+    }
+    update();
+  } else $("copy-command").disabled = false;
+}
+
+const paths = {
+  studio:"M3 4h18v16H3z M3 9h18M7 6.5h.1M10 6.5h.1M7 13l2.5 2-2.5 2M12 17h4",
+  bank:"M2 9l10-6 10 6H2zm2 11h16M6 12v5m6-5v5m6-5v5",
+  audit:"M6 5H4v16h16V5h-3 M9 3h6v4H9z M8 14l3 3 5-6",
+  onchain:"M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
+  exactness:"M12 2l8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5z M8.5 11.5l2.5 2.5 5-5",
+  transparency:"M2 12Q12-4 22 12Q12 28 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  tap:"M3 4h18v16H3z M7 9l3 3-3 3m6 0h4",
+  in:"M3 12h12m-5-5 5 5-5 5M15 4h5v16h-5",
+  agent:"M4 8h16v12H4zM12 4v4M10 4h4M8 13v2m8-2v2M2 12v4m20-4v4",
+  book:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+  file:"M5 3h9l5 5v13H5z M14 3v6h5M9 13h6m-6 4h5",
+  external:"M6 18 18 6M7 6h11v11", code:"M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
+  grid:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  copy:"M8 8h12v13H8zM4 16V3h11", download:"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+  upload:"M12 16V3M7 8l5-5 5 5M4 16v5h16v-5", play:"M6 4l13 8-13 8z",
+  check:"M4 12l5 5L20 6",menu:"M3 6h18M3 12h18M3 18h18",
+};
+function drawIcons() {
+  document.querySelectorAll("[data-icon]").forEach(el => {
+    el.setAttribute("aria-hidden","true");
+    el.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[el.dataset.icon]}"/></svg>`;
+  });
+}
+
+let viewRevision = 0;
+const drafts = { play: DEFAULT_SOURCE, bank: BANK_SOURCE, agent: DEFAULT_SOURCE };
+
+const menuButton = document.querySelector(".mobile-nav");
+function openMenu(open) {
+  menuButton.setAttribute("aria-expanded", String(open));
+  $("navigation").classList.toggle("open",open);
+}
+function showArm(focus = false) {
+  const hash = location.hash.slice(1);
+  const jump = hash === "notelog" || hash === "registered-contracts";
+  const key = Object.hasOwn(arms,hash) ? hash : "studio";
+  const [title,desc,doc] = arms[key];
+  const tool = arms[key].length > 3;
+  document.title = "CuNi " + title + " · Slid Phi Labs";
+  $("crumb").textContent = $("arm-title").textContent = title;
+  $("arm-description").textContent = desc;
+  $("guide").href = repo + doc;
+  $("arm-tool").hidden = !tool;
+  $("desk").hidden = tool;
+  document.querySelectorAll("[data-arm]").forEach(a => {
+    if (a.dataset.arm === (jump ? hash : key)) a.setAttribute("aria-current","page");
+    else a.removeAttribute("aria-current");
+  });
+  if (tool) buildTool(key);
+  else setMode(key === "studio" ? "play" : key);
+  openMenu(false);
+  if (jump) {
+    if (hash === "notelog") selectBook("notelog");
+    const target = hash === "notelog" ? $("books") : $("registered-contracts");
+    target.scrollIntoView({block:"start"});
+    target.querySelector("button").focus({preventScroll:true});
+  } else if (focus) {
+    window.scrollTo(0,0);
+    $("workspace").focus({preventScroll:true});
+  }
+}
+
+function syncScroll() {
+  $("lines").scrollTop = els.source.scrollTop;
+  $("highlight").scrollTop = els.source.scrollTop;
+  $("highlight").scrollLeft = els.source.scrollLeft;
+}
+function updateCursor() {
+  const s = els.source.value.slice(0,els.source.selectionStart);
+  $("cursor").textContent = "Ln " + s.split("\n").length + ", Col " + (s.length-s.lastIndexOf("\n"));
+}
+function paintSource() {
+  const text = els.source.value;
+  const tokens = /#[^\n]*|"(?:\\.|[^"\\\n])*"|\x60[^\x60\n]*\x60|\b(?:def|ret|return|do|end|if|else|let|and|or|not|true|false|fn|link)\b|\b(?:int|str|bool|dec|float)\b|\b\d+(?:\.\d+)?\b|\b\w+(?=\()/g;
+  let html = "",offset = 0;
+  for (const m of text.matchAll(tokens)) {
+    const t = m[0];
+    const kind = t[0]==="#" ? "comment" : /^["\x60]/.test(t) ? "string" :
+      /^\d/.test(t) ? "number" : /^(int|str|bool|dec|float)$/.test(t) ? "type" :
+      text[m.index+t.length]==="(" ? "func" : "keyword";
+    html += esc(text.slice(offset,m.index)) + '<span class="tok-'+kind+'">'+esc(t)+'</span>';
+    offset = m.index + t.length;
+  }
+  $("highlight").innerHTML = html + esc(text.slice(offset)) + "\n";
+  $("lines").textContent = text.split("\n").map((_,i) => i+1).join("\n") + "\n";
+  $("source-name").textContent = mode === "play" ? "main.cuni" :
+    mode === "agent" ? "skill.cuni" : "source." + els.bankFrom.value;
+  updateCursor();
+  syncScroll();
+}
+function notifyUser(text) {
+  $("notice").textContent = text;
+  clearTimeout(notifyUser.timer);
+  notifyUser.timer = setTimeout(() => { $("notice").textContent = ""; },2200);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); notifyUser("Copied to clipboard"); }
+  catch { notifyUser("Clipboard unavailable. Select and copy the text manually."); }
+}
+function downloadText(text,name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),1500);
+}
+function wireWorkspace() {
+  drawIcons();
+  els.source.value = drafts.play;
+  els.source.setSelectionRange(0,0);
+  menuButton.addEventListener("click",() => openMenu(menuButton.getAttribute("aria-expanded") !== "true"));
+  document.addEventListener("keydown",e => {
+    if (e.key === "Escape" && $("navigation").classList.contains("open")) {
+      openMenu(false);
+      menuButton.focus();
+    }
+  });
+  document.querySelectorAll("[data-arm]").forEach(a => a.addEventListener("click",() => {
+    if (a.hash === location.hash) showArm(true);
+  }));
+  window.addEventListener("hashchange",() => showArm(true));
+  els.source.addEventListener("input",() => {
+    paintSource();
+  });
+  els.source.addEventListener("scroll",syncScroll);
+  document.addEventListener("selectionchange",() => {
+    if (document.activeElement === els.source) updateCursor();
+  });
+  [els.example,els.bankFrom].forEach(el => el.addEventListener("change",paintSource));
+  $("copy-command").onclick = () => copyText($("tool-command").textContent);
+  $("copy-source").onclick = () => copyText(els.source.value);
+  $("download-source").onclick = () => downloadText(els.source.value,$("source-name").textContent);
+  $("save-source").onclick = () => downloadText(mode==="play" ? els.source.value : drafts.play,"main.cuni");
+  if (/Mac/.test(navigator.platform)) document.querySelector("kbd").textContent = "⌘ ↵";
+  selectTab("lang");
+  selectBook("notelog");
+  showArm();
+  paintSource();
+}
+
 wire();
 initEmpty();
+wireWorkspace();
 void loadHealth();
-void loadExamples();
+void loadExamples().catch(() => { els.example.add(new Option("main.cuni","")); paintSource(); });
 void loadLangCatalog();
 void refreshBooks();
 void loadAgentSkills();

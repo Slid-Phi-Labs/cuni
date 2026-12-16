@@ -79,6 +79,7 @@ PHI_REST = PhiRest(
         "bank.html",
         "app.js",
         "styles.css",
+        "studio.css",
         "agents.json",
         "agents.txt",
         "llms.txt",

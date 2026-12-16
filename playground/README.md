@@ -1,6 +1,12 @@
 # CuNi Studio (hosted playground)
 
-**Focus freeze:** this is the only product surface we’re building right now.
+## Studio navigation
+
+The sidebar and mobile **All arms** menu expose every entry in [arms.json](https://github.com/Slid-Phi-Labs/CuNIverse/blob/master/arms.json). The main workspace opens at `/#studio`. Use `/#bank` for translation, `/#audit` for audit setup, `/#onchain` for contract and reference commands, `/#exactness` to select local runtimes, `/#transparency` for receipt verification and `/#tap` for installation. The last five prepare local work and link to the corresponding guides. No private signing material is requested by these tools.
+
+Studio, Bank and Agent keep separate drafts in memory while the page stays open. Download source before refreshing. Audit, Onchain and Exactness export the Studio draft as main.cuni. Kingdom / In prepares local cuni ingest commands for this compiler. Agent, Notelog and registered contracts also have direct links.
+
+With the local server running, use `python playground/smoke_studio.py --port 8787` from the repo root with Python Playwright and Chromium installed. Pass `--channel msedge` to use Edge. The smoke test exercises all seven arms and six viewport sizes, blocks external resources and supplies a fixture for the compiler response. Use a compiler-enabled build to verify execution.
 
 **Live:** https://spl-cuni-studio.fly.dev/
 

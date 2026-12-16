@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CuNi Studio — same stdout or refuse (py/go/js + Solidity contracts)</title>
+    <title>CuNi Studio · Slid Phi Labs</title>
     <meta
       name="description"
       content="Critical rules that must mean the same in every runtime — or they don't ship. Free CuNi Studio: exactness-check Python, Go, JavaScript, Ruby, Lua — and compile Solidity smart contracts from the same source. Or refuse. Agent mode after PASS."
@@ -14,8 +14,8 @@
     />
     <meta name="author" content="CuNi contributors" />
     <meta name="robots" content="index,follow,max-image-preview:large" />
-    <meta name="theme-color" content="#071018" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#191e21" />
+    <meta name="color-scheme" content="light" />
     <link rel="canonical" href="https://spl-cuni-studio.fly.dev/" />
 
 <!-- Agentic discovery -->
@@ -124,144 +124,107 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap"
     />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/studio.css" />
   </head>
   <body>
-    <header class="lab-mast">
-      <a href="https://www.slidphilabs.com/"><img src="https://www.slidphilabs.com/assets/brand/sp-logo-240.png" width="62" height="54" alt="Slid Phi Labs home"></a>
-      <nav aria-label="Lab navigation">
-        <a href="https://www.slidphilabs.com/pquec">PqueC</a><a href="https://www.slidphilabs.com/pcc">PCC: Mosaic</a><a href="https://spl-arn.fly.dev/">Agent Rider Network</a><a href="https://www.slidphilabs.com/persist">PSi</a><a href="https://www.slidphilabs.com/explore/slid-llm/?chat=1">Slid-llm/FAQ chatbox</a>
-      </nav>
-    </header>
-    <a class="skip" href="#source">Skip to source</a>
-
-    <div class="spl-ticker" role="region" aria-label="CuNi contract">
-      <div class="spl-ticker-track">
-        <div class="spl-ticker-group">
-          <span><b>CuNi</b> one .cuni · same stdout or refuse</span>
-          <span><b>Studio</b> gate py · go · js</span>
-          <span><b>CLI/CI</b> 53 catalog entries</span>
-          <span><b>cuni run</b> same answer, instant</span>
-          <span><b>Bank</b> paste N get X</span>
-          <span><b>Agent</b> after exactness PASS</span>
-          <span><b>source_hash</b> SHA-256 of the .cuni bytes</span>
-          <span><b>license</b> AGPL-3.0-or-later + commercial</span>
-          <span><b>version</b> 0.10.2 · cargo install cuni</span>
-        </div>
-        <div class="spl-ticker-group" aria-hidden="true">
-          <span><b>CuNi</b> one .cuni · same stdout or refuse</span>
-          <span><b>Studio</b> gate py · go · js</span>
-          <span><b>CLI/CI</b> 53 catalog entries</span>
-          <span><b>cuni run</b> same answer, instant</span>
-          <span><b>Bank</b> paste N get X</span>
-          <span><b>Agent</b> after exactness PASS</span>
-          <span><b>source_hash</b> SHA-256 of the .cuni bytes</span>
-          <span><b>license</b> AGPL-3.0-or-later + commercial</span>
-          <span><b>version</b> 0.10.2 · cargo install cuni</span>
-        </div>
-      </div>
-    </div>
-
-    <header class="top">
-      <div class="brand">
-        <a class="logo-link" href="/" aria-label="CuNi Studio home">
-          <img
-            class="logo"
-            src="https://www.slidphilabs.com/assets/logos/logo-cuni.jpg"
-            width="40"
-            height="40"
-            alt=""
-          />
+    <a class="skip" href="#workspace">Skip to workspace</a>
+    <aside class="rail">
+      <div class="identity">
+        <a class="wordmark" href="#studio" aria-label="CuNi Studio">
+          <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+            <path fill="#ff804b" d="M19 1 36 10 27 15 19 11 10 16 10 25 19 30 27 26 36 31 19 40 1 30 1 11Z"/>
+            <path fill="#ffbd96" d="M19 15 28 20 19 25 11 20Z"/>
+          </svg>CuNi
         </a>
-        <div>
-          <h1>Studio</h1>
-          <p class="tag">
-            One program. Identical stdout on every gated seat —
-            <strong>or it does not ship</strong>.
-            <span class="free-pill" title="No account required for Studio try">Free to try</span>
-          </p>
+        <button class="mobile-nav" aria-expanded="false" aria-controls="navigation" type="button"><i data-icon="menu"></i>All arms</button>
+      </div>
+      <div id="navigation">
+        <nav aria-label="CuNi arms">
+          <p class="eyebrow">CuNi arms</p>
+          <a href="#studio" data-arm="studio" aria-current="page"><i data-icon="studio"></i>Studio</a>
+          <a href="#bank" data-arm="bank"><i data-icon="bank"></i>Bank</a>
+          <a href="#audit" data-arm="audit"><i data-icon="audit"></i>Audit</a>
+          <a href="#onchain" data-arm="onchain"><i data-icon="onchain"></i>Onchain</a>
+          <a href="#exactness" data-arm="exactness"><i data-icon="exactness"></i>Exactness</a>
+          <a href="#transparency" data-arm="transparency"><i data-icon="transparency"></i>Transparency</a>
+          <a href="#tap" data-arm="tap"><i data-icon="tap"></i>Tap</a>
+        </nav>
+        <nav aria-label="Workspace tools">
+          <p class="eyebrow">Workspace</p>
+          <a href="#in" data-arm="in"><i data-icon="in"></i>Kingdom / In</a>
+          <a href="#agent" data-arm="agent"><i data-icon="agent"></i>Agent</a>
+          <a href="#notelog" data-arm="notelog"><i data-icon="book"></i>Notelog</a>
+          <a href="#registered-contracts" data-arm="registered-contracts"><i data-icon="file"></i>Contracts</a>
+        </nav>
+        <div class="rail-base">
+          <a href="https://github.com/Slid-Phi-Labs/cuni" target="_blank" rel="noopener"><i data-icon="code"></i>GitHub<i data-icon="external"></i></a>
+          <details class="lab-links"><summary>Slid Phi Labs</summary><nav aria-label="Lab navigation"><a href="https://www.slidphilabs.com/">Lab home</a><a href="https://www.slidphilabs.com/pquec">PqueC</a><a href="https://www.slidphilabs.com/pcc">PCC: Mosaic</a><a href="https://spl-arn.fly.dev/">Agent Rider Network</a><a href="https://www.slidphilabs.com/persist">PSi</a><a href="https://www.slidphilabs.com/explore/slid-llm/?chat=1">Slid-llm/FAQ chatbox</a></nav></details>
         </div>
       </div>
-      <div class="actions">
-        <div class="mode-tabs" role="tablist" aria-label="Studio mode">
-          <button type="button" class="mode-tab active" data-mode="play" role="tab" aria-selected="true">Play</button>
-          <button type="button" class="mode-tab" data-mode="bank" role="tab" aria-selected="false">Bank</button>
-          <button type="button" class="mode-tab" data-mode="agent" role="tab" aria-selected="false">Agent</button>
+    </aside>
+    <div class="surface">
+      <header class="appbar">
+        <div class="crumb"><i data-icon="grid"></i>CuNi <span>/</span> <strong id="crumb">Studio</strong></div>
+        <a id="guide" href="https://github.com/Slid-Phi-Labs/CuNIverse/blob/master/playground/README.md" target="_blank" rel="noopener"><i data-icon="book"></i>Docs<i data-icon="external"></i></a>
+        <a class="login" href="https://www.slidphilabs.com/signup?next=https://spl-cuni-studio.fly.dev/" data-spl-auth>Sign up</a>
+      </header>
+      <main id="workspace" tabindex="-1">
+        <div class="intro">
+          <div><h1 id="arm-title">Studio</h1>
+          <p id="arm-description">Write CuNi and compare the output across Python, Go and JavaScript.</p></div>
+          <svg class="circuit" viewBox="0 0 348 130" fill="none" aria-hidden="true">
+            <defs>
+              <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".85" fill="#b6bbb7"/></pattern>
+              <g id="chip" stroke="#24292a" stroke-width="1.3" stroke-linejoin="round">
+                <path d="M0 0 34-18 68 0 34 18Z" fill="currentColor"/>
+                <path d="M0 0 34 18V30L0 12Z" fill="#fff" />
+                <path d="M34 18 68 0V12L34 30Z" fill="#272e2e"/>
+                <path d="M6 7l20 11" stroke-dasharray="1 2.8" stroke-width="4"/>
+              </g>
+            </defs>
+            <rect x="10" y="10" width="328" height="110" fill="url(#dots)" opacity=".66"/>
+            <g stroke="#707977" stroke-width="1.25" stroke-linejoin="round">
+              <path d="M15 64H74L115 86H166M46 35H102L150 61H181M75 106H100L132 89H170M209 65H255L291 46H329M207 78H263L297 96H324M188 42L229 20H275"/>
+              <path d="M49 80H80L118 60H157M193 88L231 108H274" stroke="#ef6a35" stroke-width="2"/>
+              <g fill="#fafaf7"><circle cx="15" cy="64" r="3"/><circle cx="46" cy="35" r="3"/><circle cx="75" cy="106" r="3"/><circle cx="329" cy="46" r="3"/><circle cx="324" cy="96" r="3"/><circle cx="275" cy="20" r="3"/></g>
+              <g fill="#f96d36" stroke="none"><circle cx="49" cy="80" r="4"/><circle cx="274" cy="108" r="4"/></g>
+            </g>
+            <use href="#chip" x="147" y="82" color="#aab6b4"/>
+            <use href="#chip" x="147" y="61" color="#fffef8"/>
+            <use href="#chip" x="147" y="40" color="#ff824d"/>
+            <path d="M176 34 165 40 176 46M186 34 197 40 186 46" stroke="#24292a" stroke-width="2.3"/>
+          </svg>
         </div>
-        <a
-          class="btn-link"
-          href="https://github.com/Slid-Phi-Labs/cuni/blob/master/docs/GETTING_STARTED_AGENT_RIDER.md"
-          target="_blank"
-          rel="noopener"
-          title="Getting Started — Agent-Rider path"
-          >Start</a
-        >
-        <a class="btn-link" href="https://www.slidphilabs.com/signup?next=https://spl-cuni-studio.fly.dev/" data-spl-auth>Sign up</a>
-        <a
-          class="btn-link"
-          href="https://github.com/Slid-Phi-Labs/cuni"
-          target="_blank"
-          rel="noopener"
-          >GitHub</a
-        >
-        <a
-          class="btn-link hide-sm"
-          href="https://github.com/Slid-Phi-Labs/cuni#cuni--agent-rider"
-          target="_blank"
-          rel="noopener"
-          title="Current focus and progress"
-          >Progress</a
-        >
-        <span id="status" class="badge idle" aria-live="polite">idle</span>
-      </div>
-    </header>
-
-    <div class="contract-rail" aria-label="Exactness contract">
-      <span><b>gate</b> py · go · js</span>
-      <span><b>catalog</b> 53 · CLI/CI</span>
-      <span><b>run</b> same answer, instant</span>
-      <span><b>agent</b> after PASS</span>
-      <span><b>approx</b> none</span>
-    </div>
-
+        <section id="arm-tool" hidden aria-label="Arm tools">
+          <div class="tool-content">
+            <div class="eyebrow">Local workflow</div>
+            <h2 id="tool-title"></h2>
+            <p id="tool-intro"></p>
+            <div id="tool-options"></div>
+            <div class="terminal">
+              <div class="pane-head"><span><i data-icon="tap"></i>Terminal</span><button type="button" id="copy-command"><i data-icon="copy"></i>Copy</button></div>
+              <pre id="tool-command"></pre>
+            </div>
+            <div class="tool-links">
+              <button type="button" id="save-source"><i data-icon="download"></i>Download main.cuni</button>
+              <a id="tool-doc" target="_blank" rel="noopener">Read guide<i data-icon="external"></i></a>
+            </div>
+          </div>
+          <aside class="guide-notes"><h2>What to expect</h2><p id="tool-notes"></p><a id="tool-next"></a></aside>
+        </section>
+        <div id="desk">
     <div id="mode-play" class="mode-bar">
       <label class="example-label">
-        Example
+        <i data-icon="file"></i>
         <select id="example" aria-label="Load example program"></select>
       </label>
-      <button id="emit" type="button" title="cuni --emit-all — every catalog language; check emit+runs them all">
-        Emit
-        <span class="btn-sub">catalog</span>
-      </button>
-      <button id="check" type="button" title="cuni check --only py,go,js">
-        Check
-        <span class="btn-sub">gate only</span>
-      </button>
-      <button
-        id="exec"
-        type="button"
-        title="cuni run — in-process interpreter. Same stdout as the gate, not a substitute for exactness."
-      >
-        Run
-        <span class="btn-sub">same stdout</span>
-      </button>
-      <button
-        id="run"
-        class="primary"
-        type="button"
-        title="emit + cuni check --only py,go,js + stdout. Identical or refuse."
-      >
-        Run exactness
-        <span class="btn-sub">py · go · js</span>
-      </button>
-      <button
-        id="publish"
-        type="button"
-        title="Exactness PASS → publish metadata + auto-register into Rider stub (GET /api/rider/registered)"
-      >
-        Publish
-        <span class="btn-sub">after PASS</span>
-      </button>
+      <div class="run-group">
+        <button id="emit" type="button" title="Generate code for the catalog"><i data-icon="code"></i>Emit</button>
+        <button id="check" type="button" title="Check Python, Go and JavaScript"><i data-icon="check"></i>Check</button>
+        <button id="exec" type="button" title="Run in the CuNi interpreter"><i data-icon="play"></i>Run</button>
+      </div>
+      <button id="run" class="primary" type="button" title="Compare runtime outputs (Ctrl or Command + Enter)"><i data-icon="exactness"></i>Run exactness</button>
+      <button id="publish" type="button" title="Publish after an exactness pass"><i data-icon="upload"></i>Publish</button>
     </div>
 
     <div id="mode-bank" class="mode-bar hidden">
@@ -281,11 +244,11 @@
           <option value="ts">TypeScript</option>
         </select>
       </label>
-      <button id="bank-paste" class="primary" type="button" title="cuni bank paste — ingest → emit → prove">
-        Paste
+      <button id="bank-paste" class="primary" type="button" title="Translate the source and check the output">
+        Translate and verify
         <span class="btn-sub">N → X or refuse</span>
       </button>
-      <a class="btn-link" href="/bank">/bank</a>
+      <a class="btn-link" href="/bank" target="_blank" rel="noopener">Standalone Bank ↗</a>
     </div>
 
     <div id="mode-agent" class="mode-bar hidden">
@@ -317,14 +280,18 @@
       </button>
     </div>
 
-    <main class="layout studio">
+    <div class="layout studio">
       <section class="pane editor-pane" aria-label="CuNi source editor">
         <div class="pane-head">
-          <h2>Source <span class="mono">.cuni</span></h2>
-          <span class="hint">⌘/Ctrl+Enter exactness · UTF-8 · hash is identity</span>
+          <h2><i data-icon="code"></i><span id="source-name">main.cuni</span></h2>
+          <button id="copy-source" type="button" title="Copy source" aria-label="Copy source"><i data-icon="copy"></i></button>
+          <button id="download-source" type="button" title="Download source" aria-label="Download source"><i data-icon="download"></i></button>
         </div>
+        <div class="editor-surface">
+          <div id="lines" aria-hidden="true"></div>
+          <pre id="highlight" aria-hidden="true"></pre>
         <textarea
-          id="source"
+          id="source" wrap="off" dir="ltr"
           spellcheck="false"
           autocomplete="off"
           autocorrect="off"
@@ -332,58 +299,61 @@
           aria-label="CuNi source code"
           placeholder="def greet(name: str) -> str do&#10;    ret `hello ${name}`&#10;end&#10;&#10;say(greet(&quot;CuNi&quot;))"
         ></textarea>
+        </div>
+        <div class="editor-foot"><span id="cursor">Ln 1, Col 1</span><span>UTF-8</span><span id="status" class="badge idle" aria-live="polite">idle</span><kbd>Ctrl ↵</kbd></div>
         <pre id="error" class="error hidden" role="alert"></pre>
       </section>
 
       <section class="pane results" aria-label="Exactness seats">
         <div class="pane-head">
-          <h2>Exactness</h2>
+          <h2><i data-icon="exactness"></i>Exactness</h2>
           <div id="stamp" class="stamp idle" aria-live="polite">
             <span class="stamp-k">IDLE</span>
             <span class="stamp-v">no check</span>
           </div>
         </div>
 
-        <div class="hash-row" title="SHA-256 of the .cuni bytes. Path is not identity.">
-          <span class="hash-k">source_hash</span>
-          <code id="source-hash" class="hash-v">—</code>
-          <span id="hash-kind" class="hash-kind">live</span>
-          <button type="button" id="hash-copy" class="ghost" title="Copy full source_hash">Copy</button>
-        </div>
         <p id="summary" class="summary mono"></p>
 
         <div class="seats" id="seats">
           <article class="seat" data-seat="py" id="seat-py">
             <header class="seat-head">
-              <span class="seat-id">py</span>
-              <span class="seat-state" id="seat-py-state">n/a</span>
+              <span class="seat-id"><b>Py</b>Python</span>
+              <span class="seat-state" id="seat-py-state">Waiting</span>
             </header>
             <pre class="seat-body" id="out-py" data-empty="n/a — Run exactness to fill this seat"></pre>
           </article>
           <article class="seat" data-seat="go" id="seat-go">
             <header class="seat-head">
-              <span class="seat-id">go</span>
-              <span class="seat-state" id="seat-go-state">n/a</span>
+              <span class="seat-id"><b>Go</b>Go</span>
+              <span class="seat-state" id="seat-go-state">Waiting</span>
             </header>
             <pre class="seat-body" id="out-go" data-empty="n/a — Run exactness to fill this seat"></pre>
           </article>
           <article class="seat" data-seat="js" id="seat-js">
             <header class="seat-head">
-              <span class="seat-id">js</span>
-              <span class="seat-state" id="seat-js-state">n/a</span>
+              <span class="seat-id"><b>JS</b>JavaScript</span>
+              <span class="seat-state" id="seat-js-state">Waiting</span>
             </header>
             <pre class="seat-body" id="out-js" data-empty="n/a — Run exactness to fill this seat"></pre>
           </article>
           <article class="seat seat-interp" data-seat="interp" id="seat-interp">
             <header class="seat-head">
-              <span class="seat-id">run <span class="seat-note">interpreter</span></span>
-              <span class="seat-state" id="seat-interp-state">same answer, instant</span>
+              <span class="seat-id"><b>›_</b>Interpreter</span>
+              <span class="seat-state" id="seat-interp-state">Waiting</span>
             </header>
             <pre class="seat-body" id="out-interp" data-empty="Run for instant stdout. Same answer as the gate."></pre>
           </article>
         </div>
 
-        <div class="tabs" role="tablist">
+        <div class="hash-row">
+          <span class="hash-k">SHA-256</span><code id="source-hash" class="hash-v">—</code>
+          <span id="hash-kind" class="hash-kind">live</span>
+          <button type="button" id="hash-copy" title="Copy full source hash">Copy</button>
+        </div>
+      </section>
+      <section class="pane artifacts" aria-label="Compiler output">
+        <div class="tabs" role="group" aria-label="Output view">
           <label class="tab-lang">
             Emit
             <select id="lang-pick" aria-label="Emitted language">
@@ -392,14 +362,14 @@
               <option value="js">JavaScript</option>
             </select>
           </label>
-          <button type="button" class="tab active" data-tab="lang" role="tab">Artifact</button>
-          <button type="button" class="tab" data-tab="stdout" role="tab">Check log</button>
+          <button type="button" class="tab active" data-tab="lang" >Artifact</button>
+          <button type="button" class="tab" data-tab="stdout">Check log</button>
         </div>
         <pre id="out-lang" class="code active" data-empty="Emit or Run exactness to fill the catalog artifact."></pre>
         <pre id="out-stdout" class="code" data-empty="Check log appears after Check or Run exactness."></pre>
       </section>
 
-      <section class="pane books-pane" aria-label="Notelog and Critic Book">
+      <section class="pane books-pane" id="books" aria-label="Notelog and Critic Book">
         <div class="pane-head books-head">
           <div class="book-tabs">
             <button type="button" class="book-tab active" data-book="notelog">
@@ -409,7 +379,7 @@
               Critic Book
             </button>
           </div>
-          <button type="button" id="book-refresh" class="ghost" title="Refresh">
+          <button type="button" aria-label="Refresh books" id="book-refresh" class="ghost" title="Refresh">
             ↻
           </button>
         </div>
@@ -421,7 +391,7 @@
           <div id="notelog-list" class="book-list"></div>
           <form id="notelog-form" class="book-form">
             <textarea
-              id="notelog-input"
+              aria-label="New note" id="notelog-input"
               rows="2"
               placeholder="Note… (what changed, hypothesis, next try)"
             ></textarea>
@@ -450,7 +420,7 @@
               </select>
             </div>
             <textarea
-              id="critic-input"
+              aria-label="New critique" id="critic-input"
               rows="2"
               placeholder="Critique… (why this fails exactness, API smell, etc.)"
             ></textarea>
@@ -458,7 +428,7 @@
           </form>
         </div>
       </section>
-    </main>
+    </div>
 
     <section id="registered-contracts" class="contracts-panel" aria-label="Registered Rider contracts">
       <div class="contracts-head">
@@ -479,37 +449,14 @@
       </div>
     </section>
 
+    </div>
+    </main>
     <footer class="foot">
       <span id="health" class="mono muted">checking toolchain…</span>
-      <span class="muted foot-meta">
-        <a href="https://github.com/Slid-Phi-Labs/cuni" target="_blank" rel="noopener"
-          >github.com/Slid-Phi-Labs/cuni</a
-        >
-        ·
-        <span title="Cargo.toml on this tree">CuNi 0.10.2</span>
-        ·
-        <a
-          href="https://github.com/Slid-Phi-Labs/cuni/releases/tag/v0.10.2"
-          target="_blank"
-          rel="noopener"
-          title="Release v0.10.2"
-          >release v0.10.2</a
-        >
-        ·
-        <a href="https://spl-cuni-studio.fly.dev/" rel="canonical">spl-cuni-studio.fly.dev</a>
-        ·
-        <span title="Studio try is free; Fly hosts the app (infra cost on operator)">Free to try · fair-use limits</span>
-        ·
-        <a href="/agents.json">agents.json</a>
-        ·
-        <a href="/llms.txt">llms.txt</a>
-        ·
-        <a href="/.well-known/cuni-protocol.json">CuNi Protocol</a>
-        ·
-        <a href="https://agentrider.fly.dev/.well-known/agent.json">Agent Rider</a>
-      </span>
+      <div><a href="/agents.json">Agents</a><a href="/llms.txt">LLMs</a><a href="/.well-known/cuni-protocol.json">Protocol</a></div>
     </footer>
-
+    <span id="notice" role="status"></span>
+    </div>
     <script src="/app.js"></script>
     <script src="https://www.slidphilabs.com/assets/lab-auth.js" defer></script>
   </body>

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CuNi Enterprise — Audits your auditors can't argue with.</title>
-<meta name="description" content="The regulator publishes the law. Everyone proves against it. Signed receipts as evidence. Model validation by exact replay.">
+<title>CuNi Enterprise — Reproducible financial audits</title>
+<meta name="description" content="Compare financial implementations against a shared rule with CuNi v0.10.2. Keep signed receipts and reproduce the results for review.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,41 +20,44 @@
 
 <div class="wrap">
 <header class="hero">
-<div class="kicker">Enterprise</div>
-<h1>Audits your auditors can't argue with.</h1>
-<p class="sub">No more "trust our spreadsheet." The law is a file. The proof is a receipt.</p>
+<div class="kicker">CuNi · Enterprise · v0.10.2</div>
+<h1>Give reviewers an audit they can repeat.</h1>
+<p class="sub">Compare implementations against a shared financial rule and keep a signed receipt for each audit.</p>
 </header>
 
 <section class="block">
+<h2 class="sec">From rule to review</h2>
 <div class="grid">
 <div class="card flag">
-<h3>The regulator publishes the law.</h3>
-<p>One canonical <code class="inline">.cuni</code> file. Every bank, vendor, and counterparty proves their own implementation against the same law and files their own receipt. Disagreement isn't a meeting anymore — it's a signed REFUSE receipt with hashes.</p>
+<h3>Share the rule</h3>
+<p>Write the calculation in a <code class="inline">.cuni</code> file. Give internal teams and vendors the same version of the rule and the same test cases.</p>
 </div>
 <div class="card flag">
-<h3>Model validation, collapsed.</h3>
-<p>Validators must independently reproduce your models. Byte-identical replay replaces approximate re-implementation — the strongest evidence an examiner can get, at a fraction of the cost.</p>
+<h3>Compare the results</h3>
+<p>Run <code class="inline">cuni audit</code> against each implementation. Include cases at fee thresholds, bracket boundaries and other points where a small change can affect the result.</p>
 </div>
 <div class="card flag">
-<h3>Receipts as evidence.</h3>
-<p>Signed, hash-bound, timestamped. The receipt names the exact bytes audited: the law, the implementation, the output. Third-party verifiable, no CuNi installation required.</p>
+<h3>Keep the evidence</h3>
+<p>Save the signed PASS or REFUSE receipt with the rule, implementation version and test inputs. Reviewers can rerun the comparison and investigate any differences.</p>
 </div>
 </div>
+<p class="note">A PASS confirms matching output for the cases tested. Reviewers still need to assess the rule itself, test coverage and applicable compliance requirements.</p>
 </section>
 
 <section class="block">
 <h2 class="sec">Talk to the lab.</h2>
-<p class="lead">Pilots, procurement, and "prove it to our regulators" — start here.</p>
+<p class="lead">Contact Slid Phi Labs about a pilot, procurement or your audit review process.</p>
 <div class="btnrow">
 <a class="btn primary" href="mailto:Corey@slidphilabs.com">Corey@slidphilabs.com</a>
 <a class="btn ghost" href="cuni-audit.html">How the audit works</a>
+<a class="btn ghost" href="https://github.com/Slid-Phi-Labs/cuni/releases/tag/v0.10.2">Download v0.10.2</a>
 </div>
 </section>
 </div>
 
 <footer><div class="wrap">
 <div class="fbrand">Slid Phi Labs — Trust Provable, in all things.</div>
-<div>Slid Phi Labs accepts donations to keep the lab independent: <a href="https://www.patreon.com/SlidPhiLabs">https://www.patreon.com/SlidPhiLabs</a></div>
+<div>Slid Phi Labs accepts donations to keep the lab independent. <a href="https://www.patreon.com/SlidPhiLabs">Support Slid Phi Labs</a></div>
 </div></footer>
 </body>
 </html>

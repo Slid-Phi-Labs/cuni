@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CuNi — One source. Exact on every target, or refuse.</title>
-<meta name="description" content="CuNi is the programming language for anything that has to be right: 53 catalog entries, 45 native seats, same output or refuse. v0.10.1.">
+<meta name="description" content="CuNi v0.10.2 delivers exact output or refuses to run across 53 catalog entries, including 45 native seats.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,27 +20,28 @@
 
 <div class="wrap">
 <header class="hero">
-<div class="kicker">CuNi · v0.10.1</div>
+<div class="kicker">CuNi · v0.10.2</div>
 <h1>One source. Exact on every target, or refuse.</h1>
 <p class="sub">The programming language for money, contracts, and anything that has to be right. Write it once. Prove it everywhere.</p>
 <div class="btnrow">
-<a class="btn primary" href="https://github.com/ceedot-rock/cuni">GitHub</a>
+<a class="btn primary" href="https://github.com/Slid-Phi-Labs/cuni">GitHub</a>
+<a class="btn ghost" href="https://github.com/Slid-Phi-Labs/cuni/releases/tag/v0.10.2">Download v0.10.2</a>
 <a class="btn ghost" href="https://crates.io/crates/cuni">crates.io</a>
-<a class="btn ghost" href="https://cuni-studio.fly.dev">Studio</a>
+<a class="btn ghost" href="https://spl-cuni-studio.fly.dev/">Studio</a>
 </div>
 </header>
 
-<pre class="code">$ cargo install cuni
+<pre class="code">$ cargo install --git https://github.com/Slid-Phi-Labs/cuni --tag v0.10.2 --locked cuni
 $ cuni --version
-cuni 0.8.0</pre>
+cuni 0.10.2</pre>
 
 <section class="block">
 <h2 class="sec">The law.</h2>
-<p class="lead">Same output, or refuse. No approximate mode. If every seat can't print the identical bytes, CuNi refuses to run it. That's the whole language.</p>
+<p class="lead">Same output, or refuse. If the targets cannot produce identical bytes, CuNi refuses to run the program.</p>
 <div class="grid">
-<div class="card"><h3>53</h3><p>catalog entries. One source, every target.</p></div>
-<div class="card"><h3>12</h3><p>native seats with full codegen. The rest lower exactly or refuse.</p></div>
-<div class="card"><h3>0</h3><p>floating-point surprises. Money math is fixed-point, all the way down.</p></div>
+<div class="card"><h3>53</h3><p>catalog entries for one source program.</p></div>
+<div class="card"><h3>45</h3><p>native seats, plus 5 Python lowerings and 3 onchain profiles.</p></div>
+<div class="card"><h3>0</h3><p>floating-point surprises in money math. CuNi uses fixed-point decimal arithmetic.</p></div>
 </div>
 </section>
 
@@ -49,16 +50,16 @@ cuni 0.8.0</pre>
 <div class="grid">
 <div class="card flag">
 <h3>Code</h3>
-<p>The machine. Exact types: <code class="inline">dec</code> (fixed-point, never float) and <code class="inline">time</code> (int64 UTC). Standard library wave one: JSON, timestamps, strings, SHA-256.</p>
+<p>Use <code class="inline">dec</code> for fixed-point values with four decimal places and <code class="inline">time</code> for 64-bit UTC timestamps. The standard library includes JSON, strings, timestamps and SHA-256.</p>
 </div>
 <div class="card flag">
 <h3>Financial</h3>
-<p>Exactness sold to money. <code class="inline">cuni audit</code> hands you a signed receipt: the implementation matches the law, or it refuses.</p>
+<p>Compare an implementation against a financial rule with <code class="inline">cuni audit</code>. The signed receipt records PASS or REFUSE.</p>
 <div class="go"><a class="btn ghost" href="cuni-audit.html">The audit →</a></div>
 </div>
 <div class="card flag">
 <h3>Onchain</h3>
-<p>The law goes on-chain. Six emitters: ink!, Move, Vyper, Cairo, Clarity, Cadence. One fee law, six chains, byte-identical numbers.</p>
+<p>Write a financial rule once. CuNi supports contract generation for ink!, Move, Vyper, Cairo, Clarity and Cadence, with additional support for Solana and Solidity.</p>
 <div class="go"><a class="btn ghost" href="cuni-onchain.html">The chains →</a></div>
 </div>
 </div>
@@ -75,7 +76,7 @@ cuni 0.8.0</pre>
 
 <footer><div class="wrap">
 <div class="fbrand">Slid Phi Labs — Trust Provable, in all things.</div>
-<div>Slid Phi Labs accepts donations to keep the lab independent: <a href="https://www.patreon.com/SlidPhiLabs">https://www.patreon.com/SlidPhiLabs</a></div>
+<div>Slid Phi Labs accepts donations to keep the lab independent. <a href="https://www.patreon.com/SlidPhiLabs">Support Slid Phi Labs</a></div>
 </div></footer>
 </body>
 </html>

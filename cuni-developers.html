@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CuNi Developers — Quickstart</title>
-<meta name="description" content="Install CuNi in one command. Write a .cuni file, prove it across every seat, emit it for a chain.">
+<meta name="description" content="Install CuNi v0.10.2 and compare program output across six targets from the 53-entry catalog.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,34 +20,41 @@
 
 <div class="wrap">
 <header class="hero">
-<div class="kicker">Developers</div>
+<div class="kicker">Developers · v0.10.2</div>
 <h1>Build with CuNi.</h1>
-<p class="sub">Four steps. Five minutes. Proof included.</p>
+<p class="sub">Run your first program and compare its output across six targets.</p>
 </header>
 
 <ol class="steps">
-<li><strong>Install.</strong><pre class="code">$ cargo install cuni</pre></li>
-<li><strong>Write it.</strong><pre class="code">$ cat &gt; hello.cuni
-say "hello, exact world"</pre></li>
-<li><strong>Prove it.</strong><p><code class="inline">cuni check</code> runs your program on every seat. Same bytes everywhere, or it refuses.</p><pre class="code">$ cuni check hello.cuni
-PASS — 12 seats, byte-identical</pre></li>
-<li><strong>Ship it anywhere.</strong><p>Emit for a chain, a language, a database.</p><pre class="code">$ cuni --emit-vyper hello.cuni</pre></li>
+<li><strong>Install CuNi.</strong><p>With Rust and Cargo installed, build the tagged release. Prebuilt binaries are also available for Linux and macOS.</p><pre class="code">cargo install --git https://github.com/Slid-Phi-Labs/cuni --tag v0.10.2 --locked cuni
+cuni --version</pre><a class="btn ghost" href="https://github.com/Slid-Phi-Labs/cuni/releases/tag/v0.10.2">Download v0.10.2</a></li>
+<li><strong>Write your first program.</strong><p>Save this example as <code class="inline">few.cuni</code>.</p><pre class="code">def add(a: int, b: int) -&gt; int do
+    ret a + b
+end
+
+say(add(2, 40))
+say("cuni")</pre></li>
+<li><strong>Run it.</strong><pre class="code">cuni run few.cuni</pre><p>Expected output</p><pre class="code">42
+cuni</pre></li>
+<li><strong>Compare the output.</strong><p>Install the toolchains for Python, Go, JavaScript, C, C++ and Rust. Then run the check used in the repository demo.</p><pre class="code">cuni check few.cuni --only py,go,js,c,cpp,rs --timeout 90</pre><p>This example selects six targets from the full catalog of 53 entries, including 45 native seats.</p></li>
 </ol>
 
 <section class="block">
 <h2 class="sec">Keep proving it.</h2>
-<p class="lead">The <code class="inline">cuni-audit</code> GitHub Action drops the exactness gate into any CI pipeline: law in, implementation in, signed receipt out. A moved boundary cent fails the PR.</p>
+<p class="lead">Explore more examples, compare financial implementations with CuNi Audit, or try CuNi Studio.</p>
 <div class="btnrow">
-<a class="btn primary" href="https://github.com/ceedot-rock/cuni">GitHub</a>
+<a class="btn primary" href="https://github.com/Slid-Phi-Labs/cuni">GitHub</a>
+<a class="btn ghost" href="https://github.com/Slid-Phi-Labs/cuni/tree/master/examples">Examples</a>
+<a class="btn ghost" href="cuni-audit.html">CuNi Audit</a>
 <a class="btn ghost" href="https://crates.io/crates/cuni">crates.io</a>
-<a class="btn ghost" href="https://cuni-studio.fly.dev">Studio</a>
+<a class="btn ghost" href="https://spl-cuni-studio.fly.dev/">Studio</a>
 </div>
 </section>
 </div>
 
 <footer><div class="wrap">
 <div class="fbrand">Slid Phi Labs — Trust Provable, in all things.</div>
-<div>Slid Phi Labs accepts donations to keep the lab independent: <a href="https://www.patreon.com/SlidPhiLabs">https://www.patreon.com/SlidPhiLabs</a></div>
+<div>Slid Phi Labs accepts donations to keep the lab independent. <a href="https://www.patreon.com/SlidPhiLabs">Support Slid Phi Labs</a></div>
 </div></footer>
 </body>
 </html>

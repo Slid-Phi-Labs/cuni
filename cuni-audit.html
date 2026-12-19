@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CuNi Audit — forget trust. Prove.</title>
-<meta name="description" content="cuni audit: hand it a financial law and an implementation, get back a signed receipt. PASS or REFUSE — refusals signed too.">
+<title>CuNi Audit — Verify financial rules</title>
+<meta name="description" content="Use CuNi v0.10.2 to compare an implementation with a financial rule and receive a signed PASS or REFUSE receipt for the cases tested.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -20,48 +20,48 @@
 
 <div class="wrap">
 <header class="hero">
-<div class="kicker">CuNi · Financial Division</div>
-<h1>forget trust. Prove.</h1>
-<p class="sub">The audit trail that can't lie. State the financial law once. Every implementation proves against it — or refuses.</p>
+<div class="kicker">CuNi · Financial Division · v0.10.2</div>
+<h1>Does your implementation match the rule?</h1>
+<p class="sub">Write the financial rule in CuNi, compare its output with your implementation and keep a signed record of the result.</p>
 </header>
 
-<pre class="code">$ cuni audit law.cuni --against impl.py
-PASS — receipt signed: audit-2026-10-02.json</pre>
+<pre class="code">cuni audit law.cuni --against impl.py</pre>
 
 <section class="block">
-<h2 class="sec">A signed receipt.</h2>
-<p class="lead">PASS means the implementation printed byte-identical output to the law on every driver case. REFUSE means it didn't — and the refusal is signed too. File either one. The disagreement itself is evidence.</p>
+<h2 class="sec">Read the signed receipt</h2>
+<p class="lead">The audit compares output byte for byte on each test case. The receipt covers the cases you ran. Include boundary values and other inputs that matter to your application.</p>
 <div class="grid">
-<div class="card"><h3>PASS</h3><p>The hashes match. The bytes match. Ship it.</p></div>
-<div class="card"><h3>REFUSE</h3><p>Signed, hash-bound, timestamped. The refusal is the audit output.</p></div>
-<div class="card"><h3>$0.10</h3><p>per hosted check. Submit a law and an implementation, get the signed receipt back.</p></div>
+<div class="card"><h3>PASS</h3><p>The implementation and the CuNi rule produced identical output for every case tested.</p></div>
+<div class="card"><h3>REFUSE</h3><p>CuNi could not confirm a match. Keep the signed refusal and investigate the result.</p></div>
+<div class="card"><h3>$0.10</h3><p>per hosted check. Submit a rule and an implementation to receive a signed receipt.</p></div>
 </div>
 </section>
 
 <section class="block">
-<h2 class="sec">Three worked laws.</h2>
-<p class="lead">Real financial math, boundary-exact, shipped with CuNi.</p>
+<h2 class="sec">Three financial rules to test</h2>
 <div class="grid">
-<div class="card"><h3>Tiered fees</h3><p>Fee schedules with exact bracket edges. The boundary cent is where fee bugs live — the gate pins every one.</p></div>
-<div class="card"><h3>Interest accrual</h3><p><code class="inline">dec</code> × <code class="inline">time</code>. Daily accrual over vesting windows, leap days included.</p></div>
-<div class="card"><h3>Withholding</h3><p>Bracket math, boundary-exact at every edge.</p></div>
+<div class="card"><h3>Tiered fees</h3><p>Check amounts one cent below, at and one cent above each fee threshold.</p></div>
+<div class="card"><h3>Interest accrual</h3><p>Use <code class="inline">dec</code> and <code class="inline">time</code> to check daily accrual across vesting windows and leap days.</p></div>
+<div class="card"><h3>Withholding</h3><p>Compare deductions at each bracket boundary and check the resulting totals.</p></div>
 </div>
+<div class="btnrow"><a class="btn ghost" href="https://github.com/Slid-Phi-Labs/cuni/tree/master/examples/finance">Explore financial examples</a></div>
 </section>
 
 <section class="block">
-<h2 class="sec">Drop it in CI.</h2>
-<p class="lead">Exits 0 on PASS, nonzero on REFUSE. A pricing-engine change that moves one boundary cent fails the gate before it reaches production.</p>
+<h2 class="sec">Run the audit in CI</h2>
+<p class="lead">The command exits with zero on PASS and a nonzero status on REFUSE. Configure your pipeline to stop on failure and save the receipt with the build results.</p>
 <div class="btnrow">
-<a class="btn primary" href="cuni-developers.html">Build with it</a>
-<a class="btn ghost" href="cuni-enterprise.html">Enterprise story</a>
-<a class="btn ghost" href="https://github.com/ceedot-rock/cuni">GitHub</a>
+<a class="btn primary" href="cuni-developers.html">Developer quickstart</a>
+<a class="btn ghost" href="cuni-enterprise.html">Enterprise</a>
+<a class="btn ghost" href="https://github.com/Slid-Phi-Labs/cuni">GitHub</a>
+<a class="btn ghost" href="https://spl-cuni-studio.fly.dev/">Studio</a>
 </div>
 </section>
 </div>
 
 <footer><div class="wrap">
 <div class="fbrand">Slid Phi Labs — Trust Provable, in all things.</div>
-<div>Slid Phi Labs accepts donations to keep the lab independent: <a href="https://www.patreon.com/SlidPhiLabs">https://www.patreon.com/SlidPhiLabs</a></div>
+<div>Slid Phi Labs accepts donations to keep the lab independent. <a href="https://www.patreon.com/SlidPhiLabs">Support Slid Phi Labs</a></div>
 </div></footer>
 </body>
 </html>

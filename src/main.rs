@@ -118,6 +118,7 @@ Usage (the frozen surface):
   cuni run <file.cuni> [--lang py] [--timeout <secs>]
   cuni install <file.cuni> [--seat id] [--prefix dir] [--name n] [--no-verify]
   cuni install --detect
+  cuni <file.cuni>                         (no flags: same as `cuni install <file.cuni>`)
   cuni version
   cuni <file.cuni> [--emit-py <out.py>] [--emit-go <out.go>] [--emit-js <out.js>]
                [--emit <seat> <out>] [--emit-all <dir>] [--emit-top50 <dir>] [--list-langs]
@@ -225,6 +226,13 @@ fn main() -> ExitCode {
     }
     if args[0] == "install" {
         return install::cmd_install(&args[1..]);
+    }
+
+    // Bare `cuni file.cuni` (no flags): install it natively on this machine.
+    // The previous bare behavior (print the parsed AST) stays available as
+    // `cuni emit file.cuni`.
+    if args.len() == 1 && args[0].ends_with(".cuni") {
+        return install::cmd_install(&args);
     }
 
     cmd_compile(&args)

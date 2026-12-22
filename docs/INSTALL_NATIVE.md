@@ -5,6 +5,9 @@ cuni install <file.cuni> [--seat id] [--prefix dir] [--name n] [--no-verify]
 cuni install --detect
 ```
 
+A bare `cuni <file.cuni>` with no flags does the same thing. (The old bare
+behavior, printing the parsed AST, is still `cuni emit <file.cuni>`.)
+
 `cuni install` reads a CuNi program and turns it into a native program for the
 host it runs on:
 

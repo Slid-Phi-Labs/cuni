@@ -57,6 +57,7 @@ mod codegen_sh;
 mod codegen_tcl;
 mod emit;
 mod ingest;
+mod install;
 mod interp;
 mod langs;
 mod lexer;
@@ -115,6 +116,8 @@ Usage (the frozen surface):
                              [--verbose] [--timeout <secs>] [--keep]
   cuni emit <file.cuni> [emit flags...]   (same as the bare-file form below)
   cuni run <file.cuni> [--lang py] [--timeout <secs>]
+  cuni install <file.cuni> [--seat id] [--prefix dir] [--name n] [--no-verify]
+  cuni install --detect
   cuni version
   cuni <file.cuni> [--emit-py <out.py>] [--emit-go <out.go>] [--emit-js <out.js>]
                [--emit <seat> <out>] [--emit-all <dir>] [--emit-top50 <dir>] [--list-langs]
@@ -219,6 +222,9 @@ fn main() -> ExitCode {
     }
     if args[0] == "audit" {
         return cmd_audit(&args[1..]);
+    }
+    if args[0] == "install" {
+        return install::cmd_install(&args[1..]);
     }
 
     cmd_compile(&args)

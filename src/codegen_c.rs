@@ -47,6 +47,21 @@ pub fn generate(program: &Program) -> String {
         }
         g.out.push_str("}\n\n");
     }
+    // Prototypes first: a function may call one defined later in the file
+    // (C needs a declaration before use; the other seats do not).
+    for item in &program.items {
+        if let Item::Def(f) = item {
+            let ps = f
+                .params
+                .iter()
+                .map(|p| format!("Val {}", p.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ps = if ps.is_empty() { "void".to_string() } else { ps };
+            g.out.push_str(&format!("static Val {}({});\n", f.name, ps));
+        }
+    }
+    g.out.push('\n');
     for item in &program.items {
         match item {
             Item::Typ(t) => g.typ(t),

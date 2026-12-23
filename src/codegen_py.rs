@@ -114,8 +114,33 @@ impl Codegen {
             self.line(0, "import urllib.error");
         }
         self.out.push('\n');
+        // Canonical rendering shared by every seat (docs/STDLIB.md §5):
+        // scalars as Python prints them; lists in order and maps with keys
+        // sorted by UTF-8 bytes, strings inside them quoted.
+        self.line(0, "def _cuni_repr_str(s):");
+        self.line(1, "q = '\"' if (\"'\" in s and '\"' not in s) else \"'\"");
+        self.line(1, "out = [q]");
+        self.line(1, "for ch in s:");
+        self.line(2, "if ch == '\\\\': out.append('\\\\\\\\')");
+        self.line(2, "elif ch == '\\n': out.append('\\\\n')");
+        self.line(2, "elif ch == '\\t': out.append('\\\\t')");
+        self.line(2, "elif ch == '\\r': out.append('\\\\r')");
+        self.line(2, "elif ch == q: out.append('\\\\' + ch)");
+        self.line(2, "else: out.append(ch)");
+        self.line(1, "out.append(q)");
+        self.line(1, "return ''.join(out)");
+        self.line(0, "def _cuni_repr(x):");
+        self.line(1, "if isinstance(x, bool): return 'True' if x else 'False'");
+        self.line(1, "if x is None: return 'None'");
+        self.line(1, "if isinstance(x, str): return _cuni_repr_str(x)");
+        self.line(1, "if isinstance(x, list): return '[' + ', '.join(_cuni_repr(v) for v in x) + ']'");
+        self.line(1, "if isinstance(x, dict): return '{' + ', '.join(_cuni_repr(k) + ': ' + _cuni_repr(v) for k, v in sorted(x.items(), key=lambda kv: str(kv[0]).encode('utf-8'))) + '}'");
+        self.line(1, "return str(x)");
+        self.line(0, "def _cuni_show(x):");
+        self.line(1, "if isinstance(x, (list, dict)): return _cuni_repr(x)");
+        self.line(1, "return x");
         self.line(0, "def say(x):");
-        self.line(1, "print(x)");
+        self.line(1, "print(_cuni_show(x))");
         self.out.push('\n');
         self.line(0, "def range(n):");
         self.line(1, "n = int(n)");
@@ -805,9 +830,9 @@ impl Codegen {
                             s.push_str(&escaped);
                         }
                         StrPartExpr::Expr(e) => {
-                            s.push('{');
+                            s.push_str("{_cuni_show(");
                             s.push_str(&self.gen_expr(e, scope));
-                            s.push('}');
+                            s.push_str(")}");
                         }
                     }
                 }

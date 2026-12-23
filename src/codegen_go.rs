@@ -302,43 +302,33 @@ impl Codegen {
             self.stdlib.strings,
             self.stdlib.sha,
         );
-        let std = sj || st || ss || sh;
-        if self.has_link || std {
-            self.line(0, "import (");
-            if self.has_link {
-                self.line(1, "\"bytes\"");
-            }
-            if sh {
-                self.line(1, "\"crypto/sha256\"");
-                self.line(1, "\"encoding/hex\"");
-            }
-            if self.has_link || sj {
-                self.line(1, "\"encoding/json\"");
-            }
-            self.line(1, "\"fmt\"");
-            if sj {
-                self.line(1, "\"io\"");
-            }
-            if self.has_link {
-                self.line(1, "\"net/http\"");
-            }
-            if sj || ss {
-                self.line(1, "\"reflect\"");
-            }
-            if sj {
-                self.line(1, "\"sort\"");
-                self.line(1, "\"strconv\"");
-            } else if self.has_link_int_param {
-                self.line(1, "\"strconv\"");
-            }
-            // The JSON emitter also builds via strings.Builder.
-            if sj || ss {
-                self.line(1, "\"strings\"");
-            }
-            self.line(0, ")");
-        } else {
-            self.line(0, "import \"fmt\"");
+        let _ = st;
+        // fmt/reflect/sort/strconv/strings are always used: the canonical
+        // collection renderer (cuniRepr) needs all five.
+        self.line(0, "import (");
+        if self.has_link {
+            self.line(1, "\"bytes\"");
         }
+        if sh {
+            self.line(1, "\"crypto/sha256\"");
+            self.line(1, "\"encoding/hex\"");
+        }
+        if self.has_link || sj {
+            self.line(1, "\"encoding/json\"");
+        }
+        self.line(1, "\"fmt\"");
+        if sj {
+            self.line(1, "\"io\"");
+        }
+        if self.has_link {
+            self.line(1, "\"net/http\"");
+        }
+        self.line(1, "\"reflect\"");
+        self.line(1, "\"sort\"");
+        self.line(1, "\"strconv\"");
+        self.line(1, "\"strings\"");
+        self.line(0, ")");
+        let _ = ss;
         self.out.push('\n');
         self.line(0, "func say(x any) {");
         // CuNi's canonical bool spelling is Python's `True`/`False`
@@ -365,9 +355,14 @@ impl Codegen {
         self.line(2, "fmt.Println(cuniTimeStr(t))");
         self.line(2, "return");
         self.line(1, "}");
-        self.line(1, "fmt.Println(x)");
+        self.line(1, "fmt.Println(cuniShow(x))");
         self.line(0, "}");
         self.out.push('\n');
+        // Canonical rendering shared by every seat (docs/STDLIB.md §5).
+        for l in GO_REPR_RT.lines() {
+            self.out.push_str(l);
+            self.out.push('\n');
+        }
         // ---- CuNi `dec`: fixed-point decimal, scale 10^4, exact ----
         // int64 seat (docs/DECIMAL.md §7): the distinct cuniDec type keeps
         // dec/int separate at compile time (a dec/int mix won't compile);
@@ -637,6 +632,18 @@ impl Codegen {
         self.line(1, "default:");
         self.line(2, "return 0");
         self.line(1, "}");
+        self.line(0, "}");
+        self.out.push('\n');
+        // Typed list slice: a fresh copy (Python slicing copies; a Go
+        // sub-slice would share the backing array) of the receiver's type.
+        self.line(0, "func cuniSliceL[T any](v []T, a any, b any) []T {");
+        self.line(1, "ia, ib := cuni_as_int(a), cuni_as_int(b)");
+        self.line(1, "n := len(v)");
+        self.line(1, "if ia < 0 || ib < 0 || ia > n || ib > n || ia > ib {");
+        self.line(2, "return []T{}");
+        self.line(1, "}");
+        // append, not the builtin copy: a CuNi program may define `copy`.
+        self.line(1, "return append([]T{}, v[ia:ib]...)");
         self.line(0, "}");
         self.out.push('\n');
         self.line(0, "func cuni_slice(xs any, a any, b any) any {");
@@ -1528,8 +1535,10 @@ impl Codegen {
             Some(e) => {
                 // Either a plain value, or `ret none` (NoneLit already emits
                 // the Go literal `nil`, which is exactly the right shape for
-                // an opt<T> == *T return, so no temp is needed).
-                let text = self.gen_expr(e, scope);
+                // an opt<T> == *T return, so no temp is needed). A list/map
+                // literal takes its Go element type from the declared return
+                // type, so `ret [x, -1]` in a `-> list<int>` fn is `[]int`.
+                let text = self.gen_expr_hinted(e, Some(&ret_type), scope);
                 if fallible {
                     self.line(indent, &format!("return {}, nil", text));
                 } else {
@@ -1583,6 +1592,10 @@ impl Codegen {
                 self.line(indent, "}");
                 self.line(indent, &format!("{} := *{}", name, tmp));
             }
+        } else if ty.is_none() && matches!(value.kind, ExprKind::NoneLit) {
+            // `let x = none` has no Go type to infer from; `x := nil` does
+            // not compile, so give it the dynamic type every CuNi value fits.
+            self.line(indent, &format!("var {} any = nil", name));
         } else {
             let text = self.gen_expr_hinted(value, ty.as_ref(), scope);
             self.line(indent, &format!("{} := {}", name, text));
@@ -1671,7 +1684,7 @@ impl Codegen {
                         StrPartExpr::Text(t) => fmt_str.push_str(&t.replace('%', "%%")),
                         StrPartExpr::Expr(e) => {
                             fmt_str.push_str("%v");
-                            args.push(self.gen_expr(e, scope));
+                            args.push(format!("cuniShow({})", self.gen_expr(e, scope)));
                         }
                     }
                 }
@@ -1734,6 +1747,16 @@ impl Codegen {
                         return format!("cuni_len({})", self.gen_expr(base, scope));
                     }
                     if name == "slice" && args.len() == 2 {
+                        if let ExprKind::Ident(b) = &base.kind {
+                            if scope.get(b) == Some(&VarKind::List) {
+                                return format!(
+                                    "cuniSliceL({}, {}, {})",
+                                    b,
+                                    self.gen_expr(args[0].expr(), scope),
+                                    self.gen_expr(args[1].expr(), scope)
+                                );
+                            }
+                        }
                         return format!(
                             "cuni_slice({}, {}, {})",
                             self.gen_expr(base, scope),
@@ -2078,16 +2101,42 @@ fn is_time_expr(
 /// for the current examples, in the same spirit as codegen_py.rs's disclosed
 /// map-vs-list loop guessing.
 fn infer_list_elem_type(items: &[Expr]) -> Option<String> {
-    let first = items.first()?;
-    Some(match &first.kind {
-        ExprKind::Int(_) => "int".to_string(),
-        ExprKind::Dec(_) => "cuniDec".to_string(),
-        ExprKind::Time(_) => "cuniTime".to_string(),
-        ExprKind::Float(_) => "float64".to_string(),
-        ExprKind::Bool(_) => "bool".to_string(),
-        ExprKind::Str(_) | ExprKind::InterpStr(_) => "string".to_string(),
-        _ => "any".to_string(),
-    })
+    // Every element with a literal shape must agree; elements whose type
+    // this backend cannot see (names, calls) defer to those that it can,
+    // so `[low, high, 0]` is []int and `[-1, 0]` is []int.
+    fn shape(e: &Expr) -> Option<String> {
+        match &e.kind {
+            ExprKind::Int(_) => Some("int".into()),
+            ExprKind::Dec(_) => Some("cuniDec".into()),
+            ExprKind::Time(_) => Some("cuniTime".into()),
+            ExprKind::Float(_) => Some("float64".into()),
+            ExprKind::Bool(_) => Some("bool".into()),
+            ExprKind::Str(_) | ExprKind::InterpStr(_) => Some("string".into()),
+            ExprKind::List(inner) => infer_list_elem_type(inner)
+                .filter(|t| t != "any")
+                .map(|t| format!("[]{t}")),
+            ExprKind::Unary { op: UnOp::Neg, expr } => shape(expr),
+            ExprKind::Unary { op: UnOp::Not, .. } => Some("bool".into()),
+            ExprKind::Binary { op, lhs, rhs } => match op {
+                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge
+                | BinOp::And | BinOp::Or => Some("bool".into()),
+                _ => shape(lhs).or_else(|| shape(rhs)),
+            },
+            _ => None,
+        }
+    }
+    items.first()?;
+    let mut found: Option<String> = None;
+    for e in items {
+        if let Some(t) = shape(e) {
+            match &found {
+                None => found = Some(t),
+                Some(f) if *f == t => {}
+                Some(_) => return Some("any".to_string()),
+            }
+        }
+    }
+    Some(found.unwrap_or_else(|| "any".to_string()))
 }
 
 fn infer_map_kv_type(pairs: &[(Expr, Expr)]) -> Option<(String, String)> {
@@ -2191,3 +2240,101 @@ fn go_binop(op: BinOp) -> &'static str {
         BinOp::Or => "||",
     }
 }
+
+/// Go runtime: the cross-seat canonical rendering. Scalars print as Python
+/// prints them (True/False/None); lists in order; maps with keys sorted by
+/// UTF-8 bytes; strings inside collections quoted Python-style.
+const GO_REPR_RT: &str = r#"func cuniReprStr(s string) string {
+	// byte values, not rune literals: 39 is a single quote, 34 a double
+	q := byte(39)
+	if strings.IndexByte(s, 39) >= 0 && strings.IndexByte(s, 34) < 0 {
+		q = 34
+	}
+	var b strings.Builder
+	b.WriteByte(q)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\\':
+			b.WriteString("\\\\")
+		case c == '\n':
+			b.WriteString("\\n")
+		case c == '\t':
+			b.WriteString("\\t")
+		case c == '\r':
+			b.WriteString("\\r")
+		case c == q:
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte(q)
+	return b.String()
+}
+func cuniRepr(x any) string {
+	if x == nil {
+		return "None"
+	}
+	switch v := x.(type) {
+	case bool:
+		if v {
+			return "True"
+		}
+		return "False"
+	case string:
+		return cuniReprStr(v)
+	case int:
+		return strconv.Itoa(v)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	}
+	rv := reflect.ValueOf(x)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		parts := make([]string, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			parts[i] = cuniRepr(rv.Index(i).Interface())
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case reflect.Map:
+		keys := rv.MapKeys()
+		ks := make([]string, len(keys))
+		idx := make(map[string]reflect.Value, len(keys))
+		for i, k := range keys {
+			ks[i] = fmt.Sprint(k.Interface())
+			idx[ks[i]] = k
+		}
+		sort.Strings(ks)
+		parts := make([]string, len(ks))
+		for i, k := range ks {
+			parts[i] = cuniRepr(idx[k].Interface()) + ": " + cuniRepr(rv.MapIndex(idx[k]).Interface())
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	return fmt.Sprint(cuniShow(x))
+}
+func cuniShow(x any) any {
+	if x == nil {
+		return "None"
+	}
+	switch v := x.(type) {
+	case bool:
+		if v {
+			return "True"
+		}
+		return "False"
+	case cuniDec:
+		return cuniDecStr(v)
+	case cuniTime:
+		return cuniTimeStr(v)
+	case string, int, int64, float64:
+		return x
+	}
+	k := reflect.ValueOf(x).Kind()
+	if k == reflect.Slice || k == reflect.Array || k == reflect.Map {
+		return cuniRepr(x)
+	}
+	return x
+}"#;

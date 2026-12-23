@@ -311,9 +311,49 @@ impl Codegen {
         // is a BigInteger, so this changes nothing else.
         self.line(2, "} else if (x instanceof java.math.BigInteger) {");
         self.line(3, "OUT.println(cuni_dec_str((java.math.BigInteger) x));");
+        self.line(2, "} else if (x instanceof java.util.List || x instanceof java.util.Map) {");
+        self.line(3, "OUT.println(cuni_repr(x));");
         self.line(2, "} else {");
         self.line(3, "OUT.println(x);");
         self.line(2, "}");
+        self.line(1, "}");
+        // Canonical rendering shared by every seat (docs/STDLIB.md §5):
+        // lists in order, maps with keys sorted by UTF-8 bytes, strings
+        // inside collections quoted Python-style, True/False/None.
+        self.line(1, "static String cuni_repr_str(String s) {");
+        self.line(2, "char q = (s.indexOf('\\'') >= 0 && s.indexOf('\"') < 0) ? '\"' : '\\'';");
+        self.line(2, "StringBuilder b = new StringBuilder();");
+        self.line(2, "b.append(q);");
+        self.line(2, "for (int i = 0; i < s.length(); i++) {");
+        self.line(3, "char c = s.charAt(i);");
+        self.line(3, "if (c == '\\\\') b.append(\"\\\\\\\\\");");
+        self.line(3, "else if (c == '\\n') b.append(\"\\\\n\");");
+        self.line(3, "else if (c == '\\t') b.append(\"\\\\t\");");
+        self.line(3, "else if (c == '\\r') b.append(\"\\\\r\");");
+        self.line(3, "else if (c == q) { b.append('\\\\'); b.append(c); }");
+        self.line(3, "else b.append(c);");
+        self.line(2, "}");
+        self.line(2, "b.append(q);");
+        self.line(2, "return b.toString();");
+        self.line(1, "}");
+        self.line(1, "static String cuni_repr(Object x) {");
+        self.line(2, "if (x instanceof String) return cuni_repr_str((String) x);");
+        self.line(2, "if (x instanceof java.util.List) {");
+        self.line(3, "StringBuilder b = new StringBuilder(\"[\");");
+        self.line(3, "boolean first = true;");
+        self.line(3, "for (Object e : (java.util.List<?>) x) { if (!first) b.append(\", \"); first = false; b.append(cuni_repr(e)); }");
+        self.line(3, "return b.append(\"]\").toString();");
+        self.line(2, "}");
+        self.line(2, "if (x instanceof java.util.Map) {");
+        self.line(3, "java.util.Map<?, ?> m = (java.util.Map<?, ?>) x;");
+        self.line(3, "java.util.List<Object> ks = new java.util.ArrayList<>(m.keySet());");
+        self.line(3, "ks.sort((a, c) -> java.util.Arrays.compareUnsigned(String.valueOf(a).getBytes(java.nio.charset.StandardCharsets.UTF_8), String.valueOf(c).getBytes(java.nio.charset.StandardCharsets.UTF_8)));");
+        self.line(3, "StringBuilder b = new StringBuilder(\"{\");");
+        self.line(3, "boolean first = true;");
+        self.line(3, "for (Object k : ks) { if (!first) b.append(\", \"); first = false; b.append(cuni_repr(k)).append(\": \").append(cuni_repr(m.get(k))); }");
+        self.line(3, "return b.append(\"}\").toString();");
+        self.line(2, "}");
+        self.line(2, "return cuni_str(x);");
         self.line(1, "}");
         self.line(1, "static String cuni_str(Object x) {");
         self.line(2, "if (x == null) {");
@@ -324,6 +364,9 @@ impl Codegen {
         self.line(2, "}");
         self.line(2, "if (x instanceof java.math.BigInteger) {");
         self.line(3, "return cuni_dec_str((java.math.BigInteger) x);");
+        self.line(2, "}");
+        self.line(2, "if (x instanceof java.util.List || x instanceof java.util.Map) {");
+        self.line(3, "return cuni_repr(x);");
         self.line(2, "}");
         self.line(2, "return String.valueOf(x);");
         self.line(1, "}");
@@ -1092,7 +1135,7 @@ impl Codegen {
                             JTy::List(_) => {
                                 self.line(
                                     indent,
-                                    &format!("{}.set((int) ({}), {});", b.code, ix.code, v.code),
+                                    &format!("{}.set((int) (long) ({}), {});", b.code, ix.code, v.code),
                                 );
                                 Ok(())
                             }
@@ -1158,6 +1201,11 @@ impl Codegen {
             StmtKind::Whl { cond, body } => {
                 let c = self.gen_expr(cond)?;
                 let c = self.as_bool(&c)?;
+                // javac treats `while (true)` as never exiting and rejects a
+                // following statement as unreachable; Boolean.TRUE is not a
+                // compile-time constant, so the loop behaves the same and
+                // the code after it compiles (as on every other seat).
+                let c = if c.trim() == "true" { "Boolean.TRUE".to_string() } else { c };
                 self.line(indent, &format!("while ({}) {{", c));
                 self.gen_block(indent + 1, body)?;
                 self.line(indent, "}");
@@ -1289,12 +1337,12 @@ impl Codegen {
             }
             _ => v,
         };
-        // A bare `none` or empty list with no annotation has no Java type.
+        // A bare `none` with no annotation: the dynamic type every CuNi
+        // value fits (the other seats accept this binding too).
         if matches!(v.code.as_str(), "null") && ty.is_none() {
-            return Err(format!(
-                "`let {}` = none needs a type annotation (`: opt<T>`); refusing",
-                name
-            ));
+            self.line(indent, &format!("Object {} = null;", name));
+            self.scope.insert(name.to_string(), JTy::Named("Object".into()));
+            return Ok(());
         }
         self.line(indent, &format!("{} {} = {};", decl, name, v.code));
         self.scope.insert(name.to_string(), jt);
@@ -1639,11 +1687,18 @@ impl Codegen {
                 } else {
                     first_vt.unwrap_or(JTy::Named("Object".into()))
                 };
+                // A declared `map<K,V>` (or an empty literal) takes its types
+                // from the declaration, so `mut m: map<str, bool> = {}` is a
+                // Map<String, Boolean>, not a Map<Object, Object>.
+                let (kt, vt) = match hint {
+                    Some(JTy::Map(hk, hv)) => ((**hk).clone(), (**hv).clone()),
+                    _ => (kt, vt),
+                };
                 // Double-brace would work but leaks a class per literal; a
                 // block-scoped temp map is plain and honest.
                 Ok(JExpr {
                     code: format!(
-                        "new java.util.function.Supplier<java.util.Map<{}, {}>>() {{ public java.util.Map<{}, {}> get() {{ java.util.Map<{}, {}> {} = new java.util.HashMap<>(); {} return {}; }} }}.get()",
+                        "new java.util.function.Supplier<java.util.Map<{}, {}>>() {{ public java.util.Map<{}, {}> get() {{ java.util.Map<{}, {}> {} = new java.util.LinkedHashMap<>(); {} return {}; }} }}.get()",
                         kt.boxed(),
                         vt.boxed(),
                         kt.boxed(),
@@ -1663,7 +1718,7 @@ impl Codegen {
                 let ix = self.gen_expr(index)?;
                 match &b.ty {
                     JTy::List(e) => Ok(JExpr {
-                        code: format!("{}.get((int) ({}))", b.code, ix.code),
+                        code: format!("{}.get((int) (long) ({}))", b.code, ix.code),
                         ty: (**e).clone(),
                     }),
                     JTy::Map(_, v) => Ok(JExpr {
@@ -1673,7 +1728,7 @@ impl Codegen {
                     JTy::Str => Ok(JExpr {
                         // py's `"abc"[1]` is `"b"` (a 1-char str), not a
                         // char — wrap charAt so the type stays String.
-                        code: format!("String.valueOf({}.charAt((int) ({})))", b.code, ix.code),
+                        code: format!("String.valueOf({}.charAt((int) (long) ({})))", b.code, ix.code),
                         ty: JTy::Str,
                     }),
                     _ => Err(format!(

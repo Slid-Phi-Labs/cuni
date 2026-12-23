@@ -171,9 +171,24 @@ impl Gen {
                 }
             }
             StmtKind::Assign { target, value } => {
-                let t = self.expr(target);
                 let v = self.expr(value);
-                self.out.push_str(&format!("{pad}{t} = {v};\n"));
+                match &target.kind {
+                    ExprKind::Index { base, index } => {
+                        let b = self.expr(base);
+                        let i = self.expr(index);
+                        self.out
+                            .push_str(&format!("{pad}cuni_set_index({b}, {i}, {v});\n"));
+                    }
+                    ExprKind::Field { base, name } => {
+                        let b = self.expr(base);
+                        self.out
+                            .push_str(&format!("{pad}cuni_set_field({b}, \"{name}\", {v});\n"));
+                    }
+                    _ => {
+                        let t = self.expr(target);
+                        self.out.push_str(&format!("{pad}{t} = {v};\n"));
+                    }
+                }
             }
             StmtKind::Ret(Some(e)) => {
                 if self.in_main {
@@ -222,7 +237,7 @@ impl Gen {
                 self.out.push_str(&format!("{pad}{{\n"));
                 self.out.push_str(&format!("{pad}    Val __it = {it};\n"));
                 self.out.push_str(&format!(
-                    "{pad}    for (size_t __i = 0; __i < __it.n; __i++) {{\n"
+                    "{pad}    for (size_t __i = 0; __i < __it.o->n; __i++) {{\n"
                 ));
                 if let Some(v) = &binding.1 {
                     self.out.push_str(&format!(
@@ -230,10 +245,10 @@ impl Gen {
                         binding.0
                     ));
                     self.out
-                        .push_str(&format!("{pad}        Val {v} = __it.items[__i];\n"));
+                        .push_str(&format!("{pad}        Val {v} = __it.o->items[__i];\n"));
                 } else {
                     self.out.push_str(&format!(
-                        "{pad}        Val {} = __it.items[__i];\n",
+                        "{pad}        Val {} = __it.o->items[__i];\n",
                         binding.0
                     ));
                 }
@@ -507,6 +522,7 @@ typedef enum { K_INT, K_DEC, K_FLOAT, K_STR, K_BOOL, K_NONE, K_LIST, K_STRUCT, K
                K_MAP,
                /* CuNi `time`: int64 unix epoch seconds, UTC (docs/TIME.md). */
                K_TIME } K;typedef struct Val Val;
+typedef struct CObj CObj;
 struct Val {
     K k;
     long long i;
@@ -515,12 +531,21 @@ struct Val {
     double f;
     char *s;
     int b;
-    Val *items;
-    size_t n, cap;
+    struct CObj *o;   /* list/map/struct payload, shared by every copy (SPEC §3) */
     char *tag;
-    char **keys;
+
     char *variant;
 };
+
+/* Lists, maps and struct fields live in one heap object that every copy of
+   the Val points to, so a callee's writes (element, push, new key) are seen
+   by the caller, exactly as on the py/go/js/java seats. */
+struct CObj { Val *items; size_t n, cap; char **keys; };
+static CObj *cuni_obj(void) {
+    CObj *o = (CObj*)calloc(1, sizeof(CObj));
+    if (!o) { fprintf(stderr, "cuni: out of memory\n"); exit(1); }
+    return o;
+}
 
 static int cuni_failing;
 static Val cuni_err;
@@ -749,19 +774,19 @@ static Val V_enum(const char *ty, const char *var) {
     return v;
 }
 static Val V_struct(const char *name) {
-    Val v = V_none(); v.k = K_STRUCT;
+    Val v = V_none(); v.k = K_STRUCT; v.o = cuni_obj();
     v.tag = strdup(name);
     return v;
 }
 static Val V_list(size_t cap) {
-    Val v = V_none(); v.k = K_LIST;
-    if (cap) { v.items = (Val*)calloc(cap, sizeof(Val)); v.cap = cap; }
+    Val v = V_none(); v.k = K_LIST; v.o = cuni_obj();
+    if (cap) { v.o->items = (Val*)calloc(cap, sizeof(Val)); v.o->cap = cap; }
     return v;
 }
 static Val cuni_list_build(size_t n, Val *xs) {
     Val v = V_list(n ? n : 1);
-    v.n = n;
-    for (size_t i = 0; i < n; i++) v.items[i] = xs[i];
+    v.o->n = n;
+    for (size_t i = 0; i < n; i++) v.o->items[i] = xs[i];
     return v;
 }
 
@@ -770,34 +795,62 @@ static void cuni_init(void) { cuni_failing = 0; }
 static Val fail_with(Val e) { cuni_failing = 1; cuni_err = e; return V_none(); }
 
 static void cuni_set(Val *s, const char *key, Val val) {
-    s->keys = (char**)realloc(s->keys, (s->n + 1) * sizeof(char*));
-    s->items = (Val*)realloc(s->items, (s->n + 1) * sizeof(Val));
-    s->keys[s->n] = strdup(key);
-    s->items[s->n] = val;
-    s->n++;
+    if (!s->o) s->o = cuni_obj();
+    s->o->keys = (char**)realloc(s->o->keys, (s->o->n + 1) * sizeof(char*));
+    s->o->items = (Val*)realloc(s->o->items, (s->o->n + 1) * sizeof(Val));
+    s->o->keys[s->o->n] = strdup(key);
+    s->o->items[s->o->n] = val;
+    s->o->n++;
 }
 static Val cuni_get(Val s, const char *key) {
-    for (size_t i = 0; i < s.n; i++) {
-        if (s.keys && s.keys[i] && strcmp(s.keys[i], key) == 0) return s.items[i];
+    for (size_t i = 0; s.o && i < s.o->n; i++) {
+        if (s.o->keys && s.o->keys[i] && strcmp(s.o->keys[i], key) == 0) return s.o->items[i];
     }
     if (s.k == K_ENUM && s.variant && strcmp(s.variant, key) == 0) return s;
     return V_none();
 }
+static void cuni_panic(const char *msg);
 static Val cuni_index(Val s, Val idx) {
-    long long i = idx.i;
-    if (s.k == K_LIST && i >= 0 && (size_t)i < s.n) return s.items[i];
+    if (s.k == K_LIST) {
+        long long i = idx.i;
+        if (i < 0 || (size_t)i >= s.o->n) cuni_panic("list index out of range");
+        return s.o->items[i];
+    }
+    if (s.k == K_MAP) {
+        if (idx.k != K_STR || !idx.s) cuni_panic("map keys must be strings");
+        for (size_t i = 0; i < s.o->n; i++)
+            if (strcmp(s.o->keys[i], idx.s) == 0) return s.o->items[i];
+        cuni_panic("map key not found");
+    }
     return V_none();
+}
+static void cuni_map_set(Val *m, Val key, Val val);
+/* element / key write on a shared list or map */
+static void cuni_set_index(Val s, Val idx, Val val) {
+    if (s.k == K_LIST) {
+        long long i = idx.i;
+        if (i < 0 || (size_t)i >= s.o->n) cuni_panic("list index out of range");
+        s.o->items[i] = val;
+        return;
+    }
+    if (s.k == K_MAP) { cuni_map_set(&s, idx, val); return; }
+    cuni_panic("index assignment on a non-collection");
+}
+static void cuni_set_field(Val s, const char *key, Val val) {
+    for (size_t i = 0; s.o && i < s.o->n; i++)
+        if (s.o->keys && s.o->keys[i] && strcmp(s.o->keys[i], key) == 0) { s.o->items[i] = val; return; }
+    cuni_panic("field assignment: no such field");
 }
 static Val cuni_len(Val s) {
     if (s.k == K_STR && s.s) return V_int((long long)strlen(s.s));
-    return V_int((long long)s.n);
+    return V_int(s.o ? (long long)s.o->n : 0);
 }
 static Val cuni_range(Val n) {
     long long m = n.i;
     if (m <= 0) return V_list(0);
     Val v = V_list((size_t)m);
-    v.n = (size_t)m;
-    for (long long i = 0; i < m; i++) v.items[i] = V_int(i);
+    v.o->n = (size_t)m;
+    for (long long i = 0; i < m; i++) v.o->items[i] = V_int(i);
     return v;
 }
 static Val cuni_abs(Val n) { long long v = n.i; return V_int(v < 0 ? -v : v); }
@@ -815,21 +868,22 @@ static Val cuni_slice(Val s, Val a, Val b) {
         Val v = V_none(); v.k = K_STR; v.s = p; return v;
     }
     if (s.k == K_LIST) {
-        long long n = (long long)s.n;
+        long long n = (long long)s.o->n;
         if (ia < 0 || ib < 0 || ia > n || ib > n || ia > ib) return V_list(0);
         Val v = V_list((size_t)(ib - ia));
-        v.n = (size_t)(ib - ia);
-        for (size_t i = 0; i < v.n; i++) v.items[i] = s.items[(size_t)ia + i];
+        v.o->n = (size_t)(ib - ia);
+        for (size_t i = 0; i < v.o->n; i++) v.o->items[i] = s.o->items[(size_t)ia + i];
         return v;
     }
     return V_none();
 }
 static Val cuni_push(Val *s, Val x) {
-    if (s->n + 1 > s->cap) {
-        s->cap = s->cap ? s->cap * 2 : 4;
-        s->items = (Val*)realloc(s->items, s->cap * sizeof(Val));
+    if (!s->o) s->o = cuni_obj();
+    if (s->o->n + 1 > s->o->cap) {
+        s->o->cap = s->o->cap ? s->o->cap * 2 : 4;
+        s->o->items = (Val*)realloc(s->o->items, s->o->cap * sizeof(Val));
     }
-    s->items[s->n++] = x;
+    s->o->items[s->o->n++] = x;
     s->k = K_LIST;
     return V_none();
 }
@@ -950,16 +1004,81 @@ static Val cuni_neg(Val a) {
     if (a.k == K_FLOAT) return V_float(-a.f);
     return V_int(-a.i);
 }
+/* Python-style repr for collections (gold is the py seat): lists, maps,
+   strings quoted inside them, True/False/None. Returns a malloc'd string. */
+static char *cuni_repr_c(Val a);
+static char *cuni_sdup2(const char *x, const char *y) {
+    size_t n = strlen(x) + strlen(y);
+    char *p = (char*)malloc(n + 1);
+    strcpy(p, x); strcat(p, y);
+    return p;
+}
+static char *cuni_repr_str(const char *s) {
+    int q = (strchr(s, '\'') && !strchr(s, '"')) ? '"' : '\'';
+    size_t n = strlen(s);
+    char *p = (char*)malloc(2 * n + 3), *w = p;
+    *w++ = (char)q;
+    for (const char *c = s; *c; c++) {
+        if (*c == '\\') { *w++ = '\\'; *w++ = '\\'; }
+        else if (*c == '\n') { *w++ = '\\'; *w++ = 'n'; }
+        else if (*c == '\t') { *w++ = '\\'; *w++ = 't'; }
+        else if (*c == '\r') { *w++ = '\\'; *w++ = 'r'; }
+        else if (*c == q) { *w++ = '\\'; *w++ = *c; }
+        else *w++ = *c;
+    }
+    *w++ = (char)q; *w = 0;
+    return p;
+}
+static Val cuni_to_str(Val a);
+static char *cuni_repr_c(Val a) {
+    if (a.k == K_STR) return cuni_repr_str(a.s ? a.s : "");
+    if (a.k == K_BOOL) return strdup(a.b ? "True" : "False");
+    if (a.k == K_NONE) return strdup("None");
+    if (a.k == K_LIST || a.k == K_MAP) {
+        char *acc = strdup(a.k == K_LIST ? "[" : "{");
+        size_t n = a.o ? a.o->n : 0;
+        /* maps: keys sorted by UTF-8 bytes (docs/STDLIB.md §5) */
+        size_t *ord = (size_t*)malloc((n ? n : 1) * sizeof(size_t));
+        for (size_t i = 0; i < n; i++) ord[i] = i;
+        if (a.k == K_MAP)
+            for (size_t i = 1; i < n; i++) {
+                size_t t0 = ord[i], j = i;
+                while (j > 0 && strcmp(a.o->keys[ord[j-1]], a.o->keys[t0]) > 0) { ord[j] = ord[j-1]; j--; }
+                ord[j] = t0;
+            }
+        for (size_t ii = 0; ii < n; ii++) {
+            size_t i = ord[ii];
+            char *t;
+            if (ii) { t = cuni_sdup2(acc, ", "); free(acc); acc = t; }
+            if (a.k == K_MAP) {
+                char *k = cuni_repr_str(a.o->keys[i]);
+                t = cuni_sdup2(acc, k); free(acc); free(k); acc = t;
+                t = cuni_sdup2(acc, ": "); free(acc); acc = t;
+            }
+            char *e = cuni_repr_c(a.o->items[i]);
+            t = cuni_sdup2(acc, e); free(acc); free(e); acc = t;
+        }
+        free(ord);
+        char *t = cuni_sdup2(acc, a.k == K_LIST ? "]" : "}");
+        free(acc);
+        return t;
+    }
+    return strdup(cuni_to_str(a).s);
+}
 static Val cuni_to_str(Val a) {
     char buf[128];
+    if (a.k == K_LIST || a.k == K_MAP) {
+        char *r = cuni_repr_c(a);
+        Val v = V_str(r); free(r); return v;
+    }
     switch (a.k) {
         case K_INT: snprintf(buf, sizeof buf, "%lld", a.i); return V_str(buf);
         case K_DEC: cuni_dec_str_buf(a.d, buf); return V_str(buf);
         case K_TIME: cuni_time_str_buf(a.t, buf); return V_str(buf);
         case K_FLOAT: snprintf(buf, sizeof buf, "%.15g", a.f); return V_str(buf);
         case K_STR: return a;
-        case K_BOOL: return V_str(a.b ? "true" : "false");
-        case K_NONE: return V_str("none");
+        case K_BOOL: return V_str(a.b ? "True" : "False");
+        case K_NONE: return V_str("None");
         default: return V_str("");
     }
 }
@@ -992,13 +1111,13 @@ static void cuni_panic(const char *msg) {
     fprintf(stderr, "cuni: %s\n", msg);
     exit(1);
 }
-static Val V_map(void) { Val v = V_none(); v.k = K_MAP; return v; }
+static Val V_map(void) { Val v = V_none(); v.k = K_MAP; v.o = cuni_obj(); return v; }
 /* Duplicate keys: last wins, first position kept (docs/STDLIB.md §1.2). */
 static void cuni_map_set(Val *m, Val key, Val val) {
     if (key.k != K_STR || !key.s) cuni_panic("map keys must be strings");
-    for (size_t i = 0; i < m->n; i++) {
-        if (m->keys && m->keys[i] && strcmp(m->keys[i], key.s) == 0) {
-            m->items[i] = val;
+    for (size_t i = 0; i < m->o->n; i++) {
+        if (m->o->keys && m->o->keys[i] && strcmp(m->o->keys[i], key.s) == 0) {
+            m->o->items[i] = val;
             return;
         }
     }
@@ -1293,31 +1412,31 @@ static void cuni_j_write(Val v, CuniCBuf *out) {
         case K_NONE: cuni_cbuf_cstr(out, "null"); break;
         case K_LIST:
             cuni_cbuf_c(out, '[');
-            for (i = 0; i < v.n; i++) {
+            for (i = 0; i < v.o->n; i++) {
                 if (i) cuni_cbuf_c(out, ',');
-                cuni_j_write(v.items[i], out);
+                cuni_j_write(v.o->items[i], out);
             }
             cuni_cbuf_c(out, ']');
             break;
         case K_MAP: {
             /* keys sorted in byte order */
-            size_t *idx = (size_t*)malloc(v.n * sizeof(size_t));
-            if (!idx && v.n) cuni_panic("out of memory");
-            for (i = 0; i < v.n; i++) idx[i] = i;
-            for (i = 1; i < v.n; i++) {
+            size_t *idx = (size_t*)malloc(v.o->n * sizeof(size_t));
+            if (!idx && v.o->n) cuni_panic("out of memory");
+            for (i = 0; i < v.o->n; i++) idx[i] = i;
+            for (i = 1; i < v.o->n; i++) {
                 size_t t = idx[i], j = i;
-                while (j > 0 && strcmp(v.keys[idx[j-1]], v.keys[t]) > 0) {
+                while (j > 0 && strcmp(v.o->keys[idx[j-1]], v.o->keys[t]) > 0) {
                     idx[j] = idx[j-1];
                     j--;
                 }
                 idx[j] = t;
             }
             cuni_cbuf_c(out, '{');
-            for (i = 0; i < v.n; i++) {
+            for (i = 0; i < v.o->n; i++) {
                 if (i) cuni_cbuf_c(out, ',');
-                cuni_j_write_str(v.keys[idx[i]], out);
+                cuni_j_write_str(v.o->keys[idx[i]], out);
                 cuni_cbuf_c(out, ':');
-                cuni_j_write(v.items[idx[i]], out);
+                cuni_j_write(v.o->items[idx[i]], out);
             }
             cuni_cbuf_c(out, '}');
             free(idx);
@@ -1418,10 +1537,10 @@ static Val cuni_join(Val sep, Val parts) {
     if (parts.k != K_LIST) cuni_panic(".join needs a list<str>");
     const char *ss = sep.s ? sep.s : "";
     CuniCBuf b; b.p = 0; b.n = 0; b.cap = 0;
-    for (size_t i = 0; i < parts.n; i++) {
-        if (parts.items[i].k != K_STR) cuni_panic(".join: all parts must be str");
+    for (size_t i = 0; i < parts.o->n; i++) {
+        if (parts.o->items[i].k != K_STR) cuni_panic(".join: all parts must be str");
         if (i) cuni_cbuf_cstr(&b, ss);
-        cuni_cbuf_cstr(&b, parts.items[i].s ? parts.items[i].s : "");
+        cuni_cbuf_cstr(&b, parts.o->items[i].s ? parts.o->items[i].s : "");
     }
     Val r = V_str(b.p ? b.p : "");
     free(b.p);

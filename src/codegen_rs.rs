@@ -34,11 +34,11 @@ pub fn generate(program: &Program) -> String {
     }
     for (name, vars) in &g.enums {
         g.out.push_str(&format!(
-            "fn enum_{name}() -> Val {{\n    let mut s = v_struct(\"{name}\");\n"
+            "fn enum_{name}() -> Val {{\n    let s = v_struct(\"{name}\");\n"
         ));
         for v in vars {
             g.out.push_str(&format!(
-                "    v_set(&mut s, \"{v}\", v_enum(\"{name}\", \"{v}\"));\n"
+                "    v_set(&s, \"{v}\", v_enum(\"{name}\", \"{v}\"));\n"
             ));
         }
         g.out.push_str("    s\n}\n");
@@ -94,10 +94,10 @@ impl Gen {
         self.out
             .push_str(&format!("fn {}({}) -> Val {{\n", t.name, args));
         self.out
-            .push_str(&format!("    let mut s = v_struct(\"{}\");\n", t.name));
+            .push_str(&format!("    let s = v_struct(\"{}\");\n", t.name));
         for f in &t.fields {
             self.out
-                .push_str(&format!("    v_set(&mut s, \"{}\", {});\n", f.name, f.name));
+                .push_str(&format!("    v_set(&s, \"{}\", {});\n", f.name, f.name));
         }
         self.out.push_str("    s\n}\n");
     }
@@ -152,12 +152,34 @@ impl Gen {
                         .push_str(&format!("{pad}let mut {} = {};\n", name, self.expr(value)));
                 }
             }
-            StmtKind::Assign { target, value } => {
-                if let ExprKind::Ident(n) = &target.kind {
+            StmtKind::Assign { target, value } => match &target.kind {
+                ExprKind::Ident(n) => {
                     self.out
                         .push_str(&format!("{pad}{n} = {};\n", self.expr(value)));
                 }
-            }
+                // Lists, maps and structs are shared references on every seat
+                // (SPEC §3): element/key/field writes mutate the shared value.
+                ExprKind::Index { base, index } => {
+                    self.out.push_str(&format!(
+                        "{pad}v_set_index(&{}, {}, {});\n",
+                        self.expr(base),
+                        self.expr(index),
+                        self.expr(value)
+                    ));
+                }
+                ExprKind::Field { base, name } => {
+                    self.out.push_str(&format!(
+                        "{pad}v_set_field(&{}, \"{name}\", {});\n",
+                        self.expr(base),
+                        self.expr(value)
+                    ));
+                }
+                _ => {
+                    self.out.push_str(&format!(
+                        "{pad}compile_error!(\"cuni: unsupported assignment target\");\n"
+                    ));
+                }
+            },
             StmtKind::Ret(Some(e)) => {
                 if self.in_main {
                     self.out
@@ -243,7 +265,7 @@ impl Gen {
                                     .first()
                                     .map(|a| self.expr(a.expr()))
                                     .unwrap_or_else(|| "Val::None".into());
-                                self.out.push_str(&format!("{pad}v_push(&mut {b}, {x});\n"));
+                                self.out.push_str(&format!("{pad}v_push(&{b}, {x});\n"));
                                 return;
                             }
                         }
@@ -274,7 +296,7 @@ impl Gen {
                     .map(|x| self.expr(x))
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("Val::List(vec![{inner}])")
+                format!("v_list(vec![{inner}])")
             }
             ExprKind::Map(pairs) => {
                 // Wave-1: real maps (docs/STDLIB.md). Keys are strings on
@@ -284,7 +306,7 @@ impl Gen {
                     .map(|(k, v)| format!("(v_map_key({}), {})", self.expr(k), self.expr(v)))
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("Val::Map(vec![{inner}])")
+                format!("v_map(vec![{inner}])")
             }
             ExprKind::Call { callee, args } => {
                 if let ExprKind::Field { base, name } = &callee.kind {
@@ -424,6 +446,13 @@ impl Gen {
 
 const RT: &str = r#"
 use std::convert::TryFrom;
+use std::rc::Rc;
+use std::cell::RefCell;
+/// Lists, maps and struct fields are shared references (SPEC §3): copying a
+/// Val copies the reference, so a callee's writes are seen by the caller,
+/// exactly as on the py/go/js/java seats.
+type LRef = Rc<RefCell<Vec<Val>>>;
+type MRef = Rc<RefCell<Vec<(String, Val)>>>;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 static FAILING: AtomicBool = AtomicBool::new(false);
 
@@ -440,44 +469,85 @@ enum Val {
     Str(String),
     Bool(bool),
     None,
-    List(Vec<Val>),
+    List(LRef),
     // Wave-1 stdlib: real maps (docs/STDLIB.md). Keys are strings; the
     // Vec preserves insertion order (first-seen position on duplicates).
-    Map(Vec<(String, Val)>),
-    Struct { tag: String, fields: Vec<(String, Val)> },
+    Map(MRef),
+    Struct { tag: String, fields: MRef },
     Enum { ty: String, variant: String },
 }
-fn v_struct(tag: &str) -> Val { Val::Struct { tag: tag.into(), fields: vec![] } }
+fn v_list(xs: Vec<Val>) -> Val { Val::List(Rc::new(RefCell::new(xs))) }
+fn v_map(p: Vec<(String, Val)>) -> Val {
+    // duplicate keys: last wins, first position kept (docs/STDLIB.md §1.2)
+    let mut out: Vec<(String, Val)> = Vec::new();
+    for (k, v) in p {
+        if let Some(slot) = out.iter_mut().find(|(n, _)| *n == k) { slot.1 = v; } else { out.push((k, v)); }
+    }
+    Val::Map(Rc::new(RefCell::new(out)))
+}
+fn v_struct(tag: &str) -> Val { Val::Struct { tag: tag.into(), fields: Rc::new(RefCell::new(vec![])) } }
 fn v_enum(ty: &str, variant: &str) -> Val { Val::Enum { ty: ty.into(), variant: variant.into() } }
 // Wave-1 stdlib: map keys are strings on this seat; anything else refuses
 // at the literal (json.emit refuses non-string keys per docs/STDLIB.md §1.3).
 fn v_map_key(k: Val) -> String {
     match k { Val::Str(s) => s, _ => panic!("rs seat: map keys must be strings") }
 }
-fn v_set(s: &mut Val, k: &str, v: Val) {
-    if let Val::Struct { fields, .. } = s { fields.push((k.into(), v)); }
+fn v_set(s: &Val, k: &str, v: Val) {
+    if let Val::Struct { fields, .. } = s { fields.borrow_mut().push((k.into(), v)); }
+}
+fn v_set_field(s: &Val, k: &str, v: Val) {
+    match s {
+        Val::Struct { fields, .. } => {
+            let mut f = fields.borrow_mut();
+            if let Some(slot) = f.iter_mut().find(|(n, _)| n == k) { slot.1 = v; } else { f.push((k.into(), v)); }
+        }
+        _ => panic!("cuni: field assignment on a non-struct"),
+    }
+}
+fn v_set_index(s: &Val, i: Val, v: Val) {
+    match (s, i) {
+        (Val::List(xs), Val::Int(n)) => {
+            let mut b = xs.borrow_mut();
+            if n < 0 || (n as usize) >= b.len() { panic!("cuni: list index out of range"); }
+            b[n as usize] = v;
+        }
+        (Val::Map(m), Val::Str(k)) => {
+            let mut b = m.borrow_mut();
+            if let Some(slot) = b.iter_mut().find(|(n, _)| *n == k) { slot.1 = v; } else { b.push((k, v)); }
+        }
+        (Val::Map(_), _) => panic!("rs seat: map keys must be strings"),
+        _ => panic!("cuni: index assignment on a non-collection"),
+    }
 }
 fn v_get(s: &Val, k: &str) -> Val {
     match s {
-        Val::Struct { fields, .. } => fields.iter().find(|(n,_)| n==k).map(|(_,v)| v.clone()).unwrap_or(Val::None),
+        Val::Struct { fields, .. } => fields.borrow().iter().find(|(n,_)| n==k).map(|(_,v)| v.clone()).unwrap_or(Val::None),
         Val::Enum { variant, ty } if variant == k => Val::Enum { ty: ty.clone(), variant: variant.clone() },
         _ => Val::None,
     }
 }
 fn v_index(s: Val, i: Val) -> Val {
-    match (s, i) {
-        (Val::List(xs), Val::Int(n)) if n >= 0 && (n as usize) < xs.len() => xs[n as usize].clone(),
+    match (&s, i) {
+        (Val::List(xs), Val::Int(n)) => {
+            let b = xs.borrow();
+            if n < 0 || (n as usize) >= b.len() { panic!("cuni: list index out of range"); }
+            b[n as usize].clone()
+        }
+        (Val::Map(m), Val::Str(k)) => {
+            m.borrow().iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
+                .unwrap_or_else(|| panic!("cuni: map key not found"))
+        }
         _ => Val::None,
     }
 }
 fn v_len(s: Val) -> Val {
-    match s { Val::List(xs) => Val::Int(xs.len() as i64), Val::Str(t) => Val::Int(t.len() as i64), _ => Val::Int(0) }
+    match s { Val::List(xs) => Val::Int(xs.borrow().len() as i64), Val::Map(m) => Val::Int(m.borrow().len() as i64), Val::Str(t) => Val::Int(t.len() as i64), _ => Val::Int(0) }
 }
 fn v_as_int(s: &Val) -> i64 { match s { Val::Int(n) => *n, _ => 0 } }
 fn v_range(n: Val) -> Val {
     let m = v_as_int(&n);
-    if m <= 0 { return Val::List(vec![]); }
-    Val::List((0..m).map(Val::Int).collect())
+    if m <= 0 { return v_list(vec![]); }
+    v_list((0..m).map(Val::Int).collect())
 }
 fn v_abs(n: Val) -> Val { let v = v_as_int(&n); Val::Int(if v < 0 { -v } else { v }) }
 fn v_min(a: Val, b: Val) -> Val { let x = v_as_int(&a); let y = v_as_int(&b); Val::Int(if x <= y { x } else { y }) }
@@ -491,24 +561,32 @@ fn v_slice(s: Val, a: Val, b: Val) -> Val {
             else { Val::Str(t.chars().skip(ia as usize).take((ib - ia) as usize).collect()) }
         }
         Val::List(xs) => {
-            let n = xs.len() as i64;
-            if ia < 0 || ib < 0 || ia > n || ib > n || ia > ib { Val::List(vec![]) }
-            else { Val::List(xs[ia as usize..ib as usize].to_vec()) }
+            let b = xs.borrow();
+            let n = b.len() as i64;
+            if ia < 0 || ib < 0 || ia > n || ib > n || ia > ib { v_list(vec![]) }
+            else { v_list(b[ia as usize..ib as usize].to_vec()) }
         }
         _ => Val::None,
     }
 }
-fn v_push(s: &mut Val, x: Val) {
-    if let Val::List(xs) = s { xs.push(x); }
+fn v_push(s: &Val, x: Val) {
+    if let Val::List(xs) = s { xs.borrow_mut().push(x); }
 }
-fn v_push_val(mut s: Val, x: Val) -> Val { v_push(&mut s, x); s }
+fn v_push_val(s: Val, x: Val) -> Val { v_push(&s, x); s }
 fn enumerate(s: Val) -> Vec<(Val, Val)> {
     match s {
-        Val::List(xs) => xs.into_iter().enumerate().map(|(i,v)| (Val::Int(i as i64), v)).collect(),
+        Val::List(xs) => xs.borrow().iter().cloned().enumerate().map(|(i,v)| (Val::Int(i as i64), v)).collect(),
+        Val::Map(m) => m.borrow().iter().map(|(k, v)| (Val::Str(k.clone()), v.clone())).collect(),
         _ => vec![],
     }
 }
-fn list_iter(s: Val) -> Vec<Val> { match s { Val::List(xs) => xs, _ => vec![] } }
+fn list_iter(s: Val) -> Vec<Val> {
+    match s {
+        Val::List(xs) => xs.borrow().clone(),
+        Val::Map(m) => m.borrow().iter().map(|(k, _)| Val::Str(k.clone())).collect(),
+        _ => vec![],
+    }
+}
 fn fail_with(e: Val) -> Val { FAILING.store(true, Relaxed); let _ = e; Val::None }
 fn v_eq(a: Val, b: Val) -> bool {
     match (&a,&b) {
@@ -520,6 +598,14 @@ fn v_eq(a: Val, b: Val) -> bool {
         (Val::Str(x), Val::Str(y)) => x==y,
         (Val::None, Val::None) => true,
         (Val::Enum { variant: x, .. }, Val::Enum { variant: y, .. }) => x==y,
+        (Val::List(x), Val::List(y)) => {
+            let (x, y) = (x.borrow(), y.borrow());
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(a, b)| v_eq(a.clone(), b.clone()))
+        }
+        (Val::Map(x), Val::Map(y)) => {
+            let (x, y) = (x.borrow(), y.borrow());
+            x.len() == y.len() && x.iter().all(|(k, a)| y.iter().any(|(k2, b)| k == k2 && v_eq(a.clone(), b.clone())))
+        }
         _ => false,
     }
 }
@@ -532,6 +618,8 @@ fn truthy(a: Val) -> bool {
         Val::Time(t) => t != 0,
         Val::Float(f) => f != 0.0,
         Val::Str(s) => !s.is_empty(),
+        Val::List(xs) => !xs.borrow().is_empty(),
+        Val::Map(m) => !m.borrow().is_empty(),
         _ => true,
     }
 }
@@ -673,6 +761,44 @@ fn v_neg(a: Val) -> Val {
         x => x,
     }
 }
+/// Python-style repr, the cross-seat rendering of collections inside
+/// `say` and string interpolation (gold is the py seat).
+fn v_repr_str(s: &str) -> String {
+    let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::new();
+    out.push(q);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if c == q => { out.push('\\'); out.push(c); }
+            c => out.push(c),
+        }
+    }
+    out.push(q);
+    out
+}
+fn v_repr(a: &Val) -> String {
+    match a {
+        Val::Str(s) => v_repr_str(s),
+        Val::Bool(b) => (if *b { "True" } else { "False" }).into(),
+        Val::None => "None".into(),
+        Val::List(xs) => {
+            let parts: Vec<String> = xs.borrow().iter().map(v_repr).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        Val::Map(m) => {
+            // canonical: keys sorted by UTF-8 bytes (docs/STDLIB.md §5)
+            let mut ps: Vec<(String, Val)> = m.borrow().clone();
+            ps.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            let parts: Vec<String> = ps.iter().map(|(k, v)| format!("{}: {}", v_repr_str(k), v_repr(v))).collect();
+            format!("{{{}}}", parts.join(", "))
+        }
+        other => match v_to_str(other.clone()) { Val::Str(s) => s, _ => String::new() },
+    }
+}
 fn v_to_str(a: Val) -> Val {
     Val::Str(match a {
         Val::Int(i) => i.to_string(),
@@ -680,8 +806,9 @@ fn v_to_str(a: Val) -> Val {
         Val::Time(t) => cuni_time_str(t),
         Val::Float(f) => format!("{:.15}", f).trim_end_matches('0').trim_end_matches('.').to_string(),
         Val::Str(s) => s,
-        Val::Bool(b) => b.to_string(),
-        Val::None => "none".into(),
+        Val::Bool(b) => (if b { "True" } else { "False" }).into(),
+        Val::None => "None".into(),
+        Val::List(_) | Val::Map(_) => v_repr(&a),
         _ => String::new(),
     })
 }
@@ -877,7 +1004,7 @@ impl<'a> JParser<'a> {
         self.pos += 1;
         let mut pairs: Vec<(String, Val)> = Vec::new();
         self.ws();
-        if self.b.get(self.pos) == Some(&b'}') { self.pos += 1; return Val::Map(pairs); }
+        if self.b.get(self.pos) == Some(&b'}') { self.pos += 1; return v_map(pairs); }
         loop {
             self.ws();
             if self.b.get(self.pos) != Some(&b'"') { panic!("json.parse: object keys must be strings"); }
@@ -891,7 +1018,7 @@ impl<'a> JParser<'a> {
             self.ws();
             match self.b.get(self.pos) {
                 Some(b',') => { self.pos += 1; }
-                Some(b'}') => { self.pos += 1; return Val::Map(pairs); }
+                Some(b'}') => { self.pos += 1; return v_map(pairs); }
                 _ => panic!("json.parse: expected ',' or '}'"),
             }
         }
@@ -900,14 +1027,14 @@ impl<'a> JParser<'a> {
         self.pos += 1;
         let mut xs = Vec::new();
         self.ws();
-        if self.b.get(self.pos) == Some(&b']') { self.pos += 1; return Val::List(xs); }
+        if self.b.get(self.pos) == Some(&b']') { self.pos += 1; return v_list(xs); }
         loop {
             self.ws();
             xs.push(self.value());
             self.ws();
             match self.b.get(self.pos) {
                 Some(b',') => { self.pos += 1; }
-                Some(b']') => { self.pos += 1; return Val::List(xs); }
+                Some(b']') => { self.pos += 1; return v_list(xs); }
                 _ => panic!("json.parse: expected ',' or ']'"),
             }
         }
@@ -1032,10 +1159,11 @@ fn v_json_write(v: &Val, out: &mut String) {
         Val::None => out.push_str("null"),
         Val::List(xs) => {
             out.push('[');
-            for (i, x) in xs.iter().enumerate() { if i > 0 { out.push(','); } v_json_write(x, out); }
+            for (i, x) in xs.borrow().iter().enumerate() { if i > 0 { out.push(','); } v_json_write(x, out); }
             out.push(']');
         }
         Val::Map(pairs) => {
+            let pairs = pairs.borrow();
             let mut ks: Vec<(&str, &Val)> = pairs.iter().map(|(k, v)| (k.as_str(), v)).collect();
             ks.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
             out.push('{');
@@ -1113,7 +1241,7 @@ fn v_time_parts(e: Val) -> Val {
     let days = e.div_euclid(86400);
     let secs = e.rem_euclid(86400);
     let (y, mo, d) = v_civil_from_days(days);
-    Val::Map(vec![
+    v_map(vec![
         ("year".to_string(), Val::Int(y)),
         ("month".to_string(), Val::Int(mo)),
         ("day".to_string(), Val::Int(d)),
@@ -1128,14 +1256,14 @@ fn v_split(s: Val, sep: Val) -> Val {
         _ => panic!(".split needs strings"),
     };
     if pp.is_empty() { panic!(".split: empty separator; refusing"); }
-    Val::List(ss.split(pp.as_str()).map(|p| Val::Str(p.to_string())).collect())
+    v_list(ss.split(pp.as_str()).map(|p| Val::Str(p.to_string())).collect())
 }
 fn v_join(sep: Val, parts: Val) -> Val {
     let ss = match sep { Val::Str(s) => s, _ => panic!(".join needs a str separator") };
     match parts {
         Val::List(xs) => {
             let mut out = Vec::new();
-            for x in xs {
+            for x in xs.borrow().iter().cloned() {
                 match x { Val::Str(t) => out.push(t), _ => panic!(".join: all parts must be str") }
             }
             Val::Str(out.join(ss.as_str()))

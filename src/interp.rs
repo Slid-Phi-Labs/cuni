@@ -2,7 +2,30 @@
 //! No emit, no subprocess. `cuni check` remains the exactness proof.
 
 use crate::ast::*;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
+
+/// Lists, maps and struct fields are shared references (SPEC §3), as on the
+/// py/go/js/java seats: a callee's writes are seen by the caller.
+type LRef = Rc<RefCell<Vec<Val>>>;
+type MRef = Rc<RefCell<Vec<(Val, Val)>>>;
+type FRef = Rc<RefCell<Vec<(String, Val)>>>;
+fn vl(xs: Vec<Val>) -> Val {
+    Val::List(Rc::new(RefCell::new(xs)))
+}
+fn vm(p: Vec<(Val, Val)>) -> Val {
+    // duplicate keys: last wins, first position kept (docs/STDLIB.md §1.2)
+    let mut out: Vec<(Val, Val)> = Vec::new();
+    for (k, v) in p {
+        if let Some(slot) = out.iter_mut().find(|(n, _)| *n == k) {
+            slot.1 = v;
+        } else {
+            out.push((k, v));
+        }
+    }
+    Val::Map(Rc::new(RefCell::new(out)))
+}
 
 #[derive(Clone, Debug, PartialEq)]
 enum Val {
@@ -17,11 +40,11 @@ enum Val {
     Bool(bool),
     Str(String),
     None,
-    List(Vec<Val>),
-    Map(Vec<(Val, Val)>),
+    List(LRef),
+    Map(MRef),
     Struct {
         name: String,
-        fields: Vec<(String, Val)>,
+        fields: FRef,
     },
     Enum {
         ty: String,
@@ -106,20 +129,40 @@ impl<'a> Vm<'a> {
                         env.insert(n.clone(), v);
                     }
                     ExprKind::Index { base, index } => {
-                        let i = self.eval(index, env)?.as_int()?;
-                        if let ExprKind::Ident(n) = &base.kind {
-                            let xs = env.get_mut(n).ok_or_else(|| format!("undefined `{n}`"))?;
-                            if let Val::List(items) = xs {
-                                let u = as_index(i, items.len())?;
+                        let b = self.eval(base, env)?;
+                        let i = self.eval(index, env)?;
+                        match &b {
+                            Val::List(items) => {
+                                let mut items = items.borrow_mut();
+                                let u = as_index(i.as_int()?, items.len())?;
                                 items[u] = v;
-                            } else {
-                                return Err("index assign on non-list".into());
                             }
-                        } else {
-                            return Err("index assign needs a name".into());
+                            Val::Map(pairs) => {
+                                let mut pairs = pairs.borrow_mut();
+                                if let Some(slot) = pairs.iter_mut().find(|(k, _)| *k == i) {
+                                    slot.1 = v;
+                                } else {
+                                    pairs.push((i, v));
+                                }
+                            }
+                            _ => return Err("index assign on non-collection".into()),
                         }
                     }
-                    _ => return Err("assign target must be a name".into()),
+                    ExprKind::Field { base, name } => {
+                        let b = self.eval(base, env)?;
+                        match &b {
+                            Val::Struct { fields, .. } => {
+                                let mut f = fields.borrow_mut();
+                                if let Some(slot) = f.iter_mut().find(|(k, _)| k == name) {
+                                    slot.1 = v;
+                                } else {
+                                    return Err(format!("no field `{name}`"));
+                                }
+                            }
+                            _ => return Err("field assign on non-struct".into()),
+                        }
+                    }
+                    _ => return Err("unsupported assignment target".into()),
                 }
                 Ok(Flow::Next)
             }
@@ -179,9 +222,9 @@ impl<'a> Vm<'a> {
                             if let ExprKind::Ident(n) = &base.kind {
                                 let x = self
                                     .eval(args.first().ok_or("push needs a value")?.expr(), env)?;
-                                match env.get_mut(n) {
+                                match env.get(n) {
                                     Some(Val::List(xs)) => {
-                                        xs.push(x);
+                                        xs.borrow_mut().push(x);
                                         return Ok(Flow::Next);
                                     }
                                     _ => return Err(format!("`.push` on non-list `{n}`")),
@@ -256,14 +299,14 @@ impl<'a> Vm<'a> {
                 for x in xs {
                     out.push(self.eval(x, env)?);
                 }
-                Val::List(out)
+                vl(out)
             }
             ExprKind::Map(pairs) => {
                 let mut out = Vec::new();
                 for (k, v) in pairs {
                     out.push((self.eval(k, env)?, self.eval(v, env)?));
                 }
-                Val::Map(out)
+                vm(out)
             }
             ExprKind::InterpStr(parts) => {
                 let mut s = String::new();
@@ -390,7 +433,7 @@ impl<'a> Vm<'a> {
                             xs.push(Val::Int(i));
                         }
                     }
-                    return Ok(Ok(Val::List(xs)));
+                    return Ok(Ok(vl(xs)));
                 }
                 "abs" => {
                     let n = av.first().ok_or("abs needs n")?.as_int()?;
@@ -490,6 +533,7 @@ impl<'a> Vm<'a> {
                         fields.push((f.name.clone(), v));
                     }
                 }
+                let fields = Rc::new(RefCell::new(fields));
                 return Ok(Ok(Val::Struct {
                     name: t.name.clone(),
                     fields,
@@ -517,6 +561,33 @@ impl<'a> Vm<'a> {
         Err("call of non-name".into())
     }
 
+    /// Python repr for values nested inside a list or map (strings quoted).
+    fn fmt_inner(&self, v: &Val) -> String {
+        match v {
+            Val::Str(s) => {
+                let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+                let mut out = String::new();
+                out.push(q);
+                for ch in s.chars() {
+                    match ch {
+                        '\\' => out.push_str("\\\\"),
+                        '\n' => out.push_str("\\n"),
+                        '\t' => out.push_str("\\t"),
+                        '\r' => out.push_str("\\r"),
+                        c if c == q => {
+                            out.push('\\');
+                            out.push(c);
+                        }
+                        c => out.push(c),
+                    }
+                }
+                out.push(q);
+                out
+            }
+            other => self.fmt(other),
+        }
+    }
+
     fn fmt(&self, v: &Val) -> String {
         match v {
             Val::Int(n) => n.to_string(),
@@ -535,18 +606,22 @@ impl<'a> Vm<'a> {
             Val::Str(s) => s.clone(),
             Val::None => "None".into(),
             Val::List(xs) => {
-                let inner: Vec<String> = xs.iter().map(|x| self.fmt(x)).collect();
+                let inner: Vec<String> = xs.borrow().iter().map(|x| self.fmt_inner(x)).collect();
                 format!("[{}]", inner.join(", "))
             }
             Val::Map(pairs) => {
-                let inner: Vec<String> = pairs
+                // canonical: keys sorted by UTF-8 bytes (docs/STDLIB.md §5)
+                let mut ps: Vec<(Val, Val)> = pairs.borrow().clone();
+                ps.sort_by(|a, b| self.fmt(&a.0).into_bytes().cmp(&self.fmt(&b.0).into_bytes()));
+                let inner: Vec<String> = ps
                     .iter()
-                    .map(|(k, v)| format!("{}: {}", self.fmt(k), self.fmt(v)))
+                    .map(|(k, v)| format!("{}: {}", self.fmt_inner(k), self.fmt_inner(v)))
                     .collect();
                 format!("{{{}}}", inner.join(", "))
             }
             Val::Struct { name, fields } => {
                 let inner: Vec<String> = fields
+                    .borrow()
                     .iter()
                     .map(|(k, v)| format!("{k}: {}", self.fmt(v)))
                     .collect();
@@ -567,7 +642,8 @@ impl Val {
             Val::Time(t) if *t == 0 => false,
             Val::Float(f) if *f == 0.0 => false,
             Val::Str(s) if s.is_empty() => false,
-            Val::List(xs) if xs.is_empty() => false,
+            Val::List(xs) if xs.borrow().is_empty() => false,
+            Val::Map(p) if p.borrow().is_empty() => false,
             _ => true,
         }
     }
@@ -583,11 +659,12 @@ impl Val {
     fn iter_pairs(&self) -> Result<Vec<(Val, Val)>, String> {
         match self {
             Val::List(xs) => Ok(xs
+                .borrow()
                 .iter()
                 .enumerate()
                 .map(|(i, v)| (Val::Int(i as i64), v.clone()))
                 .collect()),
-            Val::Map(pairs) => Ok(pairs.clone()),
+            Val::Map(pairs) => Ok(pairs.borrow().clone()),
             _ => Err("for-in needs a list or map".into()),
         }
     }
@@ -604,11 +681,12 @@ fn as_index(i: i64, n: usize) -> Result<usize, String> {
 fn index_get(b: &Val, i: &Val) -> Result<Val, String> {
     match b {
         Val::List(xs) => {
+            let xs = xs.borrow();
             let u = as_index(i.as_int()?, xs.len())?;
             Ok(xs[u].clone())
         }
         Val::Map(pairs) => {
-            for (k, v) in pairs {
+            for (k, v) in pairs.borrow().iter() {
                 if k == i {
                     return Ok(v.clone());
                 }
@@ -626,6 +704,7 @@ fn index_get(b: &Val, i: &Val) -> Result<Val, String> {
 fn field_get(b: &Val, name: &str) -> Result<Val, String> {
     match b {
         Val::Struct { fields, .. } => fields
+            .borrow()
             .iter()
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.clone())
@@ -638,9 +717,9 @@ fn field_get(b: &Val, name: &str) -> Result<Val, String> {
 fn method(name: &str, b: Val, args: &[Val]) -> Result<Val, String> {
     match name {
         "len" => match b {
-            Val::List(xs) => Ok(Val::Int(xs.len() as i64)),
+            Val::List(xs) => Ok(Val::Int(xs.borrow().len() as i64)),
             Val::Str(s) => Ok(Val::Int(s.len() as i64)),
-            Val::Map(p) => Ok(Val::Int(p.len() as i64)),
+            Val::Map(p) => Ok(Val::Int(p.borrow().len() as i64)),
             _ => Err(".len on non-collection".into()),
         },
         "push" => Err(".push must be a statement on a mut name".into()),
@@ -656,11 +735,10 @@ fn method(name: &str, b: Val, args: &[Val]) -> Result<Val, String> {
                 if sep.is_empty() {
                     return Err(".split: empty separator; refusing".into());
                 }
-                Ok(Val::List(
-                    s.split(sep.as_str())
-                        .map(|p| Val::Str(p.to_string()))
-                        .collect(),
-                ))
+                Ok(vl(s
+                    .split(sep.as_str())
+                    .map(|p| Val::Str(p.to_string()))
+                    .collect()))
             }
             _ => Err(".split needs a str".into()),
         },
@@ -669,8 +747,9 @@ fn method(name: &str, b: Val, args: &[Val]) -> Result<Val, String> {
                 let parts_v = args.first().ok_or(".join needs a list")?;
                 match parts_v {
                     Val::List(xs) => {
+                        let xs = xs.borrow();
                         let mut ss = Vec::with_capacity(xs.len());
-                        for x in xs {
+                        for x in xs.iter() {
                             match x {
                                 Val::Str(t) => ss.push(t.clone()),
                                 _ => return Err(".join: all parts must be str".into()),
@@ -715,11 +794,12 @@ fn method(name: &str, b: Val, args: &[Val]) -> Result<Val, String> {
                     }
                 }
                 Val::List(xs) => {
+                    let xs = xs.borrow();
                     let n = xs.len() as i64;
                     if a < 0 || b2 < 0 || a > n || b2 > n || a > b2 {
-                        Ok(Val::List(vec![]))
+                        Ok(vl(vec![]))
                     } else {
-                        Ok(Val::List(xs[a as usize..b2 as usize].to_vec()))
+                        Ok(vl(xs[a as usize..b2 as usize].to_vec()))
                     }
                 }
                 _ => Err(".slice on non-list/str".into()),
@@ -1021,7 +1101,7 @@ impl<'a> JParser<'a> {
         self.ws();
         if self.b.get(self.pos) == Some(&b'}') {
             self.pos += 1;
-            return Ok(Val::Map(pairs));
+            return Ok(vm(pairs));
         }
         loop {
             self.ws();
@@ -1049,7 +1129,7 @@ impl<'a> JParser<'a> {
                 }
                 Some(b'}') => {
                     self.pos += 1;
-                    return Ok(Val::Map(pairs));
+                    return Ok(vm(pairs));
                 }
                 _ => return Err("json.parse: expected ',' or '}'".into()),
             }
@@ -1062,7 +1142,7 @@ impl<'a> JParser<'a> {
         self.ws();
         if self.b.get(self.pos) == Some(&b']') {
             self.pos += 1;
-            return Ok(Val::List(xs));
+            return Ok(vl(xs));
         }
         loop {
             self.ws();
@@ -1074,7 +1154,7 @@ impl<'a> JParser<'a> {
                 }
                 Some(b']') => {
                     self.pos += 1;
-                    return Ok(Val::List(xs));
+                    return Ok(vl(xs));
                 }
                 _ => return Err("json.parse: expected ',' or ']'".into()),
             }
@@ -1307,7 +1387,7 @@ fn json_write(v: &Val, out: &mut String) -> Result<(), String> {
         Val::None => out.push_str("null"),
         Val::List(xs) => {
             out.push('[');
-            for (i, x) in xs.iter().enumerate() {
+            for (i, x) in xs.borrow().iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
@@ -1316,8 +1396,9 @@ fn json_write(v: &Val, out: &mut String) -> Result<(), String> {
             out.push(']');
         }
         Val::Map(pairs) => {
+            let pairs = pairs.borrow();
             let mut ks: Vec<(&str, &Val)> = Vec::with_capacity(pairs.len());
-            for (k, val) in pairs {
+            for (k, val) in pairs.iter() {
                 match k {
                     Val::Str(s) => ks.push((s.as_str(), val)),
                     _ => return Err("json.emit: map keys must be strings".into()),
@@ -1452,7 +1533,7 @@ fn time_parts(args: &[Val]) -> Result<Val, String> {
     let secs = e.rem_euclid(86400);
     let (y, mo, d) = civil_from_days(days);
     let kv = |k: &str, v: i64| (Val::Str(k.to_string()), Val::Int(v));
-    Ok(Val::Map(vec![
+    Ok(vm(vec![
         kv("year", y),
         kv("month", mo),
         kv("day", d),

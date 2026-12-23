@@ -637,6 +637,11 @@ impl XP {
                 Err(format!("ingest: refuse `{name}` arity {}", args.len()))
             }
         };
+        // Canonical-rendering wrappers (docs/STDLIB.md §5) are the identity
+        // in CuNi terms: `${x}` / `say(x)` already mean "render x".
+        if matches!(name, "_cuni_show" | "cuniShow") && args.len() == 1 {
+            return Ok(args[0].clone());
+        }
         match self.lang {
             ELang::C => match name {
                 "cuni_add" | "cuni_concat" => bin2("+"),
@@ -694,6 +699,9 @@ impl XP {
             ELang::Js => match name {
                 "_cuni_div" => bin2("/"),
                 "_cuni_mod" => bin2("%"),
+                "_cuni_ck_add" => bin2("+"),
+                "_cuni_ck_sub" => bin2("-"),
+                "_cuni_ck_mul" => bin2("*"),
                 _ => Ok(Ix::Call(name.into(), args)),
             },
             ELang::Rb | ELang::Lua => match name {
@@ -1034,6 +1042,11 @@ fn split_assign(chunk: &str, lang: ELang) -> Result<Option<(String, String)>, St
 
 const GO_PRELUDE: &[&str] = &[
     "say",
+    // canonical rendering + typed list slice (docs/STDLIB.md §5)
+    "cuniReprStr",
+    "cuniRepr",
+    "cuniShow",
+    "cuniSliceL",
     "cuni_as_int",
     "cuni_range",
     "cuni_abs",
@@ -2171,7 +2184,18 @@ const JS_PRELUDE: &[&str] = &[
     "_cuni_join",
     "_cuni_trim",
     "_cuni_contains",
-    "_cuni_sha256",];
+    "_cuni_sha256",
+    // canonical rendering + Map-aware indexing (docs/STDLIB.md §5)
+    "_cuni_repr_str",
+    "_cuni_utf8_cmp",
+    "_cuni_repr",
+    "_cuni_index",
+    "_cuni_set_index",
+    "_cuni_show",
+    "_cuni_ck",
+    "_cuni_ck_add",
+    "_cuni_ck_sub",
+    "_cuni_ck_mul",];
 
 // ---------------------------------------------------------------------------
 // Solidity: the blockchain contract reader
@@ -3211,7 +3235,11 @@ const PY_PRELUDE_SKIP: &[&str] = &[
     "_cuni_civil_from_days",
     "_cuni_time_epoch",
     "_cuni_time_parts",
-    "sha256",];
+    "sha256",
+    // canonical rendering (docs/STDLIB.md §5)
+    "_cuni_repr_str",
+    "_cuni_repr",
+    "_cuni_show",];
 
 fn py_type_to_cuni(t: &str) -> Option<String> {
     match t.trim() {

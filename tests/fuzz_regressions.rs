@@ -62,3 +62,8 @@ fn go_refuses_map_loops() {
     assert!(!ok, "go must refuse a loop over a map:\n{text}");
     assert!(text.contains("random order"), "refusal must name the reason:\n{text}");
 }
+
+#[test]
+fn java_compares_big_list_values_by_value() {
+    assert_pass("tests/fixtures-fuzz/boxed_eq.cuni", SEATS);
+}

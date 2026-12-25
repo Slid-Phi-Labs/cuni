@@ -34,6 +34,10 @@ Random programs were run on the eight general-purpose native seats (py, rs, go, 
 - `cuni ingest` reads the new forms back (`_ = x`, `cuniId`, `_cuni_iter1`, C operand temporaries) and skips the C function prototypes added on `fix/seat-exactness`, which had broken the `rt1` round-trip test for the c seat.
 
 ---
+- java: `==`/`!=` on values read from a list or map compared boxed `Long`s by
+  reference (equal only inside -128..127). Both sides are now cast to their
+  primitive. Found by running the OMNI hunter through every seat.
+
 
 ## [0.10.0] — 2026-10-08 — "The CLI is the product"
 The CLI is the frozen product surface; the API is a thin wrapper over it. No new commands until `check` and `emit` are stable, installable, and machine-readable.

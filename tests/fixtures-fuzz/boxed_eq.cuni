@@ -1,0 +1,23 @@
+# Equal list elements outside -128..127: java compared the boxed Longs
+# by reference, so `xs[0] == xs[1]` was false (found by the OMNI run).
+let xs = [1000, 1000, 5, 5, -300, -300, 128, 127]
+say(xs[0] == xs[1])
+say(xs[2] == xs[3])
+say(xs[4] == xs[5])
+say(xs[0] != xs[1])
+say(xs[6] == xs[7] + 1)
+mut n = 0
+mut i = 0
+whl i < xs.len() do
+    mut j = 0
+    whl j < xs.len() do
+        if xs[i] == xs[j] do
+            n = n + 1
+        end
+        j = j + 1
+    end
+    i = i + 1
+end
+say(n)
+let m = {"a": 4096, "b": 4096}
+say(m["a"] == m["b"])

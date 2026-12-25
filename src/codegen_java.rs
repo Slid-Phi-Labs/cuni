@@ -2272,10 +2272,27 @@ impl Codegen {
                     // can't happen here (unboxing handled by javac when one
                     // side is primitive... actually if l is long and r is
                     // Long, `l == r` unboxes r — exact). Keep ==.
+                    //
+                    // BUT a value typed primitive can still be a boxed
+                    // object at runtime: `xs.get(i)` on a List<Long> is a
+                    // `Long`, and `Long == Long` compares references (equal
+                    // only inside the -128..127 cache). Found by the OMNI
+                    // differential run: `load[q] == load[j]` diverged on java
+                    // only. Cast each side to its primitive so == compares
+                    // values; the cast is a no-op on a real primitive.
+                    let prim = |t: &JTy| match t {
+                        JTy::Double => "double",
+                        JTy::Bool => "boolean",
+                        _ => "long",
+                    };
+                    // Each side is cast to its own primitive; a mixed
+                    // long/double pair then compares numerically as before.
+                    let lc = format!("(({}) ({}))", prim(&l.ty), l.code);
+                    let rc = format!("(({}) ({}))", prim(&r.ty), r.code);
                     if neg {
-                        format!("({} != {})", l.code, r.code)
+                        format!("({} != {})", lc, rc)
                     } else {
-                        format!("({} == {})", l.code, r.code)
+                        format!("({} == {})", lc, rc)
                     }
                 } else {
                     // At least one side is a reference: Objects.equals.

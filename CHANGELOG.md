@@ -21,6 +21,18 @@ Protocol v1.1.1 · Install: `cargo install cuni` · Studio: https://spl-cuni-stu
 
 - Audited CI checks (version/license coherence, secret scan) — workflow staged; requires a token with `workflow` scope to land
 
+### Fixed — seat exactness bugs found by differential fuzzing
+Random programs were run on the eight general-purpose native seats (py, rs, go, java, js, ts, c, cpp) and compared with the in-process interpreter. Regressions: `tests/fuzz_regressions.rs`, `tests/fixtures-fuzz/`.
+- **c/cpp: operands ran right to left.** C leaves argument and initializer order unspecified, so `f(1) + f(2)` printed `2` before `1`. Every multi-operand expression now binds its operands to temporaries in source order.
+- **rs/java/js/ts: assignment target before value.** In `xs[xs[0]] = g(xs)` with `g` writing `xs`, these seats worked out the index before calling `g`. The value is now computed first, then the collection, then the index — the interpreter's order — on every seat.
+- **go: a call ran before a plain read.** In `xs[0] + g(xs)`, Go ran `g` first (Go fixes call order, not reads against calls). Reads followed by a call are wrapped in `cuniId(...)`, which Go orders left to right.
+- **go: arithmetic on map values did not compile.** A map literal with a negative value (or literal arithmetic) was typed `map[any]any`; those are ints now, so `{"a": 3, "b": -4}` is `map[string]int`. Mixed or unknown shapes still fall back to `map[any]any`.
+- **go: unused variables did not compile.** Every binding and loop variable is marked used.
+- **rs/c/cpp: int map keys stopped at runtime** ("map keys must be strings") although the front end and the other seats accept them. Int keys are stored behind a tag, decoded wherever a key leaves the map, and printed in the canonical order. `json.emit` still refuses non-string keys.
+- **One-name loop over a map gave different things.** Keys on py/go/java/rs; values on the interpreter; `[key, value]` pairs on js/ts; positions/values on c/cpp. It now gives the keys, in insertion order, everywhere.
+- **go: loops over a map ran in random order** (different on each run). The go seat now refuses `for` over a map instead of emitting it; a native Go map has no insertion order.
+- `cuni ingest` reads the new forms back (`_ = x`, `cuniId`, `_cuni_iter1`, C operand temporaries) and skips the C function prototypes added on `fix/seat-exactness`, which had broken the `rt1` round-trip test for the c seat.
+
 ---
 
 ## [0.10.0] — 2026-10-08 — "The CLI is the product"

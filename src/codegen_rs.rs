@@ -159,19 +159,22 @@ impl Gen {
                 }
                 // Lists, maps and structs are shared references on every seat
                 // (SPEC §3): element/key/field writes mutate the shared value.
+                // Value first, then the collection, then the index: the
+                // interpreter's order (interp.rs). Rust evaluates call
+                // arguments left to right, so the value is bound first.
                 ExprKind::Index { base, index } => {
                     self.out.push_str(&format!(
-                        "{pad}v_set_index(&{}, {}, {});\n",
+                        "{pad}{{ let __cuni_v = {}; v_set_index(&{}, {}, __cuni_v); }}\n",
+                        self.expr(value),
                         self.expr(base),
-                        self.expr(index),
-                        self.expr(value)
+                        self.expr(index)
                     ));
                 }
                 ExprKind::Field { base, name } => {
                     self.out.push_str(&format!(
-                        "{pad}v_set_field(&{}, \"{name}\", {});\n",
-                        self.expr(base),
-                        self.expr(value)
+                        "{pad}{{ let __cuni_v = {}; v_set_field(&{}, \"{name}\", __cuni_v); }}\n",
+                        self.expr(value),
+                        self.expr(base)
                     ));
                 }
                 _ => {
@@ -487,10 +490,28 @@ fn v_map(p: Vec<(String, Val)>) -> Val {
 }
 fn v_struct(tag: &str) -> Val { Val::Struct { tag: tag.into(), fields: Rc::new(RefCell::new(vec![])) } }
 fn v_enum(ty: &str, variant: &str) -> Val { Val::Enum { ty: ty.into(), variant: variant.into() } }
-// Wave-1 stdlib: map keys are strings on this seat; anything else refuses
-// at the literal (json.emit refuses non-string keys per docs/STDLIB.md §1.3).
+// Map keys are stored as strings. An int key (allowed by the front end and
+// by the py/go/js/ts/java seats) is stored behind a tag that no CuNi string
+// literal can produce, and decoded wherever a key leaves the map (loops,
+// printing), so `{1: 2}` and `{"1": 2}` stay distinct. json.emit still
+// refuses non-string keys (docs/STDLIB.md §1.3).
+const V_INT_KEY: &str = "\u{1}cuni-int:";
 fn v_map_key(k: Val) -> String {
-    match k { Val::Str(s) => s, _ => panic!("rs seat: map keys must be strings") }
+    match k {
+        Val::Str(s) => s,
+        Val::Int(n) => format!("{V_INT_KEY}{n}"),
+        _ => panic!("rs seat: map keys must be strings or ints"),
+    }
+}
+fn v_key_val(k: &str) -> Val {
+    match k.strip_prefix(V_INT_KEY) {
+        Some(n) => Val::Int(n.parse().unwrap_or(0)),
+        None => Val::Str(k.to_string()),
+    }
+}
+// Canonical print order sorts keys by their printed form (docs/STDLIB.md §5).
+fn v_key_sort(k: &str) -> String {
+    match k.strip_prefix(V_INT_KEY) { Some(n) => n.to_string(), None => k.to_string() }
 }
 fn v_set(s: &Val, k: &str, v: Val) {
     if let Val::Struct { fields, .. } = s { fields.borrow_mut().push((k.into(), v)); }
@@ -511,11 +532,11 @@ fn v_set_index(s: &Val, i: Val, v: Val) {
             if n < 0 || (n as usize) >= b.len() { panic!("cuni: list index out of range"); }
             b[n as usize] = v;
         }
-        (Val::Map(m), Val::Str(k)) => {
+        (Val::Map(m), k) => {
+            let k = v_map_key(k);
             let mut b = m.borrow_mut();
             if let Some(slot) = b.iter_mut().find(|(n, _)| *n == k) { slot.1 = v; } else { b.push((k, v)); }
         }
-        (Val::Map(_), _) => panic!("rs seat: map keys must be strings"),
         _ => panic!("cuni: index assignment on a non-collection"),
     }
 }
@@ -533,7 +554,8 @@ fn v_index(s: Val, i: Val) -> Val {
             if n < 0 || (n as usize) >= b.len() { panic!("cuni: list index out of range"); }
             b[n as usize].clone()
         }
-        (Val::Map(m), Val::Str(k)) => {
+        (Val::Map(m), k) => {
+            let k = v_map_key(k);
             m.borrow().iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
                 .unwrap_or_else(|| panic!("cuni: map key not found"))
         }
@@ -576,14 +598,14 @@ fn v_push_val(s: Val, x: Val) -> Val { v_push(&s, x); s }
 fn enumerate(s: Val) -> Vec<(Val, Val)> {
     match s {
         Val::List(xs) => xs.borrow().iter().cloned().enumerate().map(|(i,v)| (Val::Int(i as i64), v)).collect(),
-        Val::Map(m) => m.borrow().iter().map(|(k, v)| (Val::Str(k.clone()), v.clone())).collect(),
+        Val::Map(m) => m.borrow().iter().map(|(k, v)| (v_key_val(k), v.clone())).collect(),
         _ => vec![],
     }
 }
 fn list_iter(s: Val) -> Vec<Val> {
     match s {
         Val::List(xs) => xs.borrow().clone(),
-        Val::Map(m) => m.borrow().iter().map(|(k, _)| Val::Str(k.clone())).collect(),
+        Val::Map(m) => m.borrow().iter().map(|(k, _)| v_key_val(k)).collect(),
         _ => vec![],
     }
 }
@@ -792,8 +814,8 @@ fn v_repr(a: &Val) -> String {
         Val::Map(m) => {
             // canonical: keys sorted by UTF-8 bytes (docs/STDLIB.md §5)
             let mut ps: Vec<(String, Val)> = m.borrow().clone();
-            ps.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-            let parts: Vec<String> = ps.iter().map(|(k, v)| format!("{}: {}", v_repr_str(k), v_repr(v))).collect();
+            ps.sort_by(|a, b| v_key_sort(&a.0).as_bytes().cmp(v_key_sort(&b.0).as_bytes()));
+            let parts: Vec<String> = ps.iter().map(|(k, v)| format!("{}: {}", v_repr(&v_key_val(k)), v_repr(v))).collect();
             format!("{{{}}}", parts.join(", "))
         }
         other => match v_to_str(other.clone()) { Val::Str(s) => s, _ => String::new() },
@@ -1164,6 +1186,7 @@ fn v_json_write(v: &Val, out: &mut String) {
         }
         Val::Map(pairs) => {
             let pairs = pairs.borrow();
+            if pairs.iter().any(|(k, _)| k.starts_with(V_INT_KEY)) { panic!("json.emit: map keys must be strings"); }
             let mut ks: Vec<(&str, &Val)> = pairs.iter().map(|(k, v)| (k.as_str(), v)).collect();
             ks.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
             out.push('{');

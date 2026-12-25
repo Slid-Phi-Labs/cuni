@@ -642,6 +642,11 @@ impl XP {
         if matches!(name, "_cuni_show" | "cuniShow") && args.len() == 1 {
             return Ok(args[0].clone());
         }
+        // Evaluation-order wrappers (go `cuniId`, js `_cuni_iter1`) are the
+        // identity in CuNi terms.
+        if matches!(name, "cuniId" | "_cuni_iter1") && args.len() == 1 {
+            return Ok(args[0].clone());
+        }
         match self.lang {
             ELang::C => match name {
                 "cuni_add" | "cuni_concat" => bin2("+"),
@@ -1059,6 +1064,7 @@ const GO_PRELUDE: &[&str] = &[
     // and is harmlessly ignored downstream.)
     "cuniDecRefuse",
     "cuniTdiv64",
+    "cuniId",
     "cuniMod",
     "cuniDecAdd",
     "cuniDecSub",
@@ -1199,6 +1205,13 @@ fn go_stmt(chunk: &str, indent: usize) -> Result<Vec<String>, String> {
     let t = chunk.trim();
     if t.is_empty() {
         return Ok(vec![]);
+    }
+    // The emitter marks every binding used (`_ = x`) because Go refuses
+    // unused variables; there is no CuNi statement behind it.
+    if let Some(rest) = t.strip_prefix("_ = ") {
+        if is_ident(rest.trim()) {
+            return Ok(vec![]);
+        }
     }
     if t.starts_with("if ") && t.contains('{') {
         let (cond, then_b, else_b) = split_if(t)?;
@@ -2148,6 +2161,7 @@ fn infer_untyped(
 
 const JS_PRELUDE: &[&str] = &[
     "say",
+    "_cuni_iter1",
     "range",
     "abs",
     "min",
@@ -2805,7 +2819,111 @@ fn js_binding(rest: &str, pad: &str, _top: bool) -> Result<Vec<String>, String> 
 // C / C++ (the `Val` runtime backend)
 // ---------------------------------------------------------------------------
 
+/// The C emitter binds operands to temporaries so they evaluate left to
+/// right (`({ Val __cuni_o0 = a; Val __cuni_o1 = b; cuni_add(__cuni_o0, __cuni_o1); })`)
+/// and binds an assignment's value first (`{ Val __cuni_v = v; ...; }`).
+/// Ingest folds both back into the plain form before parsing.
+fn c_unseq(src: &str) -> String {
+    let mut s = src.to_string();
+    loop {
+        let p_expr = s.rfind("({ Val __cuni_");
+        let p_stmt = s.rfind("{ Val __cuni_v = ").filter(|&p| p == 0 || s.as_bytes()[p - 1] != b'(');
+        let (start, is_expr) = match (p_expr, p_stmt) {
+            (None, None) => return s,
+            (Some(a), None) => (a, true),
+            (None, Some(b)) => (b, false),
+            (Some(a), Some(b)) => if a > b { (a, true) } else { (b, false) },
+        };
+        let brace = if is_expr { start + 1 } else { start };
+        let bytes = s.as_bytes();
+        let mut pos = brace + 1;
+        let mut binds: Vec<(String, String)> = Vec::new();
+        loop {
+            while pos < bytes.len() && bytes[pos] == b' ' { pos += 1; }
+            if !s[pos..].starts_with("Val __cuni_") { break; }
+            let name_start = pos + 4;
+            let eq = match s[name_start..].find(" = ") { Some(e) => name_start + e, None => return s };
+            let name = s[name_start..eq].to_string();
+            let (expr_end, _) = match c_scan_until(&s, eq + 3, b';') { Some(x) => x, None => return s };
+            binds.push((name, s[eq + 3..expr_end].trim().to_string()));
+            pos = expr_end + 1;
+        }
+        let close = match c_scan_until(&s, pos, b'}') { Some((c, _)) => c, None => return s };
+        let mut body = s[pos..close].trim().trim_end_matches(';').trim().to_string();
+        for (name, e) in &binds {
+            body = c_replace_ident(&body, name, e);
+        }
+        let end = if is_expr {
+            if s.as_bytes().get(close + 1) != Some(&b')') { return s; }
+            close + 2
+        } else {
+            body.push(';');
+            close + 1
+        };
+        s.replace_range(start..end, &body);
+    }
+}
+
+/// Byte index of the first `stop` at nesting depth 0 from `from`, skipping
+/// string and char literals.
+fn c_scan_until(s: &str, from: usize, stop: u8) -> Option<(usize, ())> {
+    let b = s.as_bytes();
+    let mut depth = 0i32;
+    let mut i = from;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'"' || c == b'\'' {
+            let q = c;
+            i += 1;
+            while i < b.len() && b[i] != q {
+                if b[i] == b'\\' { i += 1; }
+                i += 1;
+            }
+        } else if depth == 0 && c == stop {
+            return Some((i, ()));
+        } else if c == b'(' || c == b'[' || c == b'{' {
+            depth += 1;
+        } else if c == b')' || c == b']' || c == b'}' {
+            depth -= 1;
+            if depth < 0 { return None; }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Replaces whole-identifier occurrences of `name` in `s` with `with`.
+fn c_replace_ident(s: &str, name: &str, with: &str) -> String {
+    let is_id = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(name) {
+        let before = rest[..i].chars().last();
+        let after = rest[i + name.len()..].chars().next();
+        out.push_str(&rest[..i]);
+        if before.map_or(false, is_id) || after.map_or(false, is_id) {
+            out.push_str(name);
+        } else {
+            out.push_str(with);
+        }
+        rest = &rest[i + name.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn ingest_c(src: &str) -> Result<String, String> {
+    // The emitter declares every function first (`static Val f(Val a);`)
+    // so calls may precede definitions; those prototypes are not functions.
+    let unseq: String = c_unseq(src)
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            !(t.starts_with("static Val ") && t.ends_with(");") && !t.contains('{') && !t.contains('='))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let src = unseq.as_str();
     let mut funcs = extract_funcs(src, "static Val ")?;
     // int main(void) handled separately
     let mut mains = extract_funcs(src, "int main(void)")?;

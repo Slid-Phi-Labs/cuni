@@ -200,12 +200,15 @@ impl<'a> Vm<'a> {
                 body,
             } => {
                 let seq = self.eval(iter, env)?;
+                // One name over a map gives its keys (py/go/java/rs/c);
+                // over a list, its elements.
+                let is_map = matches!(seq, Val::Map(_));
                 let pairs = seq.iter_pairs()?;
                 for (k, v) in pairs {
                     env.insert(binding.0.clone(), k);
                     if let Some(b2) = &binding.1 {
                         env.insert(b2.clone(), v.clone());
-                    } else {
+                    } else if !is_map {
                         env.insert(binding.0.clone(), v);
                     }
                     match self.block(body, env)? {

@@ -261,6 +261,8 @@ impl Codegen {
             self.out.push_str(l);
             self.out.push('\n');
         }
+        self.line(0, "function _cuni_iter1(x) { return x instanceof Map ? x.keys() : x; }");
+        self.out.push('\n');
         self.line(0, "function say(x) {");
         // `String(x)`, not a bare `console.log(x)`: Node's console.log
         // colorizes non-string values (numbers, booleans, ...) with ANSI
@@ -912,14 +914,26 @@ impl Codegen {
             }
             StmtKind::Assign { target, value } => {
                 // Maps are JS `Map`s: a key write is `.set`, never a property.
+                // Value first, then the target (interp.rs order). JS
+                // evaluates call arguments and the object of `a.f = v` left to
+                // right, so the value is bound to a constant first.
                 if let ExprKind::Index { base, index } = &target.kind {
                     self.line(
                         indent,
                         &format!(
-                            "_cuni_set_index({}, {}, {});",
+                            "{{ const __cuni_v = {}; _cuni_set_index({}, {}, __cuni_v); }}",
+                            self.gen_expr(value, scope),
                             self.gen_expr(base, scope),
-                            self.gen_expr(index, scope),
-                            self.gen_expr(value, scope)
+                            self.gen_expr(index, scope)
+                        ),
+                    );
+                } else if let ExprKind::Field { .. } = &target.kind {
+                    self.line(
+                        indent,
+                        &format!(
+                            "{{ const __cuni_v = {}; {} = __cuni_v; }}",
+                            self.gen_expr(value, scope),
+                            self.gen_expr(target, scope)
                         ),
                     );
                 } else {
@@ -983,7 +997,9 @@ impl Codegen {
                         b,
                         self.gen_expr(iter, scope)
                     ),
-                    None => format!("for (const {} of {}) {{", a, self.gen_expr(iter, scope)),
+                    // One name over a map gives its keys, as on py/go/java
+                    // (`for...of` on a JS Map would give [key, value] pairs).
+                    None => format!("for (const {} of _cuni_iter1({})) {{", a, self.gen_expr(iter, scope)),
                 };
                 self.line(indent, &header);
                 self.gen_block(indent + 1, body, scope);

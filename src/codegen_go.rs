@@ -156,6 +156,9 @@ pub fn generate(program: &Program) -> Result<String, String> {
     check_dec_literals_in_range(program, i64::MAX as i128, "go")?;
     let mut cg = Codegen::new(program);
     cg.gen_program(program);
+    if let Some(why) = cg.refusal {
+        return Err(why);
+    }
     Ok(cg.out)
 }
 
@@ -204,6 +207,9 @@ struct Codegen {
     has_link_int_param: bool,
     /// Wave-1 stdlib usage (docs/STDLIB.md) — drives conditional imports.
     stdlib: StdlibUse,
+    /// Set when the program uses a construct this seat cannot reproduce
+    /// exactly; `generate` then refuses instead of emitting.
+    refusal: Option<String>,
     out: String,
 }
 
@@ -271,6 +277,7 @@ impl Codegen {
             has_link,
             has_link_int_param,
             stdlib: stdlib_use::scan(program),
+            refusal: None,
             out: String::new(),
         }
     }
@@ -279,6 +286,23 @@ impl Codegen {
         self.out.push_str(&"\t".repeat(indent));
         self.out.push_str(text);
         self.out.push('\n');
+    }
+
+    /// Generates `exprs` in order; a state-reading operand followed by a
+    /// function call is wrapped in `cuniId(...)` so Go evaluates it before
+    /// that call (see `cuniId` in the prelude).
+    fn gen_ordered(&self, exprs: &[&Expr], scope: &HashMap<String, VarKind>) -> Vec<String> {
+        let mut out = Vec::with_capacity(exprs.len());
+        for (i, e) in exprs.iter().enumerate() {
+            let text = self.gen_expr(e, scope);
+            let later_call = exprs[i + 1..].iter().any(|x| has_effect_call(x));
+            if later_call && reads_state(e) {
+                out.push(format!("cuniId({})", text));
+            } else {
+                out.push(text);
+            }
+        }
+        out
     }
 
     fn fresh_tmp(&mut self) -> String {
@@ -381,6 +405,12 @@ impl Codegen {
         self.line(1, "if b == -1 && a == cuniMinInt64 { cuniDecRefuse(\"dec division overflow\") }");
         self.line(1, "return a / b");
         self.line(0, "}");
+        self.out.push('\n');
+        // Go fixes the order of function calls in an expression, but not
+        // the order of a plain read (`xs[0]`) against a call that changes
+        // `xs`. Wrapping such a read in this identity call puts it in
+        // lexical left-to-right order like every other seat.
+        self.line(0, "func cuniId[T any](v T) T { return v }");
         self.out.push('\n');
         self.line(0, "func cuniMod(a, b int) int {");
         self.line(1, "// Python-floored modulo (CuNi spec); Go's % truncates.");
@@ -1144,14 +1174,24 @@ impl Codegen {
                 self.gen_binding(indent, name, ty, value, scope);
             }
             StmtKind::Assign { target, value } => {
-                self.line(
-                    indent,
-                    &format!(
-                        "{} = {}",
-                        self.gen_expr(target, scope),
-                        self.gen_expr(value, scope)
-                    ),
-                );
+                // Value first, then the target (interp.rs order). Go leaves
+                // the order of `xs[i]`'s operands against a call on the right
+                // unspecified, so a value that calls a function is bound to
+                // a temporary first.
+                if has_effect_call(value) && !matches!(target.kind, ExprKind::Ident(_)) {
+                    let v = self.gen_expr(value, scope);
+                    let t = self.gen_expr(target, scope);
+                    self.line(indent, &format!("{{ __cuni_v := {}; {} = __cuni_v }}", v, t));
+                } else {
+                    self.line(
+                        indent,
+                        &format!(
+                            "{} = {}",
+                            self.gen_expr(target, scope),
+                            self.gen_expr(value, scope)
+                        ),
+                    );
+                }
             }
             StmtKind::Ret(value) => self.gen_ret(indent, value, scope),
             StmtKind::Fail(e) => {
@@ -1199,6 +1239,21 @@ impl Codegen {
                 } else {
                     None
                 };
+                // CuNi loops over a map in insertion order on every seat; a
+                // native Go map is iterated in random order (different on
+                // each run), so this seat refuses rather than emit a loop
+                // whose output changes from run to run.
+                let over_map = iter_kind == Some(VarKind::Map)
+                    || matches!(iter.kind, ExprKind::Map(_))
+                    || matches!(&iter.kind, ExprKind::Call { callee, .. }
+                        if matches!(&callee.kind, ExprKind::Field { base, name }
+                            if matches!(&base.kind, ExprKind::Ident(ns) if (ns == "json" && name == "parse") || (ns == "time" && name == "parts"))));
+                if over_map && self.refusal.is_none() {
+                    self.refusal = Some(
+                        "`for` over a map: Go iterates maps in random order, CuNi requires insertion order; refusing"
+                            .into(),
+                    );
+                }
                 // Two-binding form (`for i, x in xs`) is a genuine gift: Go's
                 // `for a, b := range x` gives index+value for slices and
                 // key+value for maps with the *same* syntax, no branching
@@ -1226,6 +1281,11 @@ impl Codegen {
                     },
                 };
                 self.line(indent, &header);
+                // Unused loop variables are a Go compile error, not a CuNi one.
+                self.line(indent + 1, &format!("_ = {}", a));
+                if let Some(b) = b {
+                    self.line(indent + 1, &format!("_ = {}", b));
+                }
                 self.gen_block(indent + 1, body, scope);
                 self.line(indent, "}");
             }
@@ -1600,6 +1660,9 @@ impl Codegen {
             let text = self.gen_expr_hinted(value, ty.as_ref(), scope);
             self.line(indent, &format!("{} := {}", name, text));
         }
+        // Go refuses to compile a declared-but-unused variable; CuNi does
+        // not. Marking every binding used keeps valid CuNi compiling.
+        self.line(indent, &format!("_ = {}", name));
     }
 
     /// Like `gen_expr`, but for `list`/`map` literals lets the caller supply
@@ -1621,15 +1684,8 @@ impl Codegen {
                     })
                     .or_else(|| infer_list_elem_type(items))
                     .unwrap_or_else(|| "any".to_string());
-                format!(
-                    "[]{}{{{}}}",
-                    elem,
-                    items
-                        .iter()
-                        .map(|e| self.gen_expr(e, scope))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
+                let ex: Vec<&Expr> = items.iter().collect();
+                format!("[]{}{{{}}}", elem, self.gen_ordered(&ex, scope).join(", "))
             }
             ExprKind::Map(pairs) => {
                 let (k, v) = hint
@@ -1678,16 +1734,21 @@ impl Codegen {
             ExprKind::Str(s) => format!("{:?}", s),
             ExprKind::InterpStr(parts) => {
                 let mut fmt_str = String::new();
-                let mut args = Vec::new();
+                let mut holes: Vec<&Expr> = Vec::new();
                 for p in parts {
                     match p {
                         StrPartExpr::Text(t) => fmt_str.push_str(&t.replace('%', "%%")),
                         StrPartExpr::Expr(e) => {
                             fmt_str.push_str("%v");
-                            args.push(format!("cuniShow({})", self.gen_expr(e, scope)));
+                            holes.push(e);
                         }
                     }
                 }
+                let args: Vec<String> = self
+                    .gen_ordered(&holes, scope)
+                    .into_iter()
+                    .map(|t| format!("cuniShow({})", t))
+                    .collect();
                 let quoted = format!("{:?}", fmt_str);
                 if args.is_empty() {
                     quoted
@@ -1714,14 +1775,8 @@ impl Codegen {
                         "sha256" => "cuni_sha256",                        _ => "",
                     };
                     if !mapped.is_empty() {
-                        return format!(
-                            "{}({})",
-                            mapped,
-                            args.iter()
-                                .map(|a| self.gen_expr(a.expr(), scope))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        );
+                        let ex: Vec<&Expr> = args.iter().map(|a| a.expr()).collect();
+                        return format!("{}({})", mapped, self.gen_ordered(&ex, scope).join(", "));
                     }
                 }
                 if let ExprKind::Field { base, name } = &callee.kind {
@@ -1828,13 +1883,11 @@ impl Codegen {
                         return format!("{}{{{}}}", tname, pairs.join(", "));
                     }
                 }
+                let ex: Vec<&Expr> = args.iter().map(|a| a.expr()).collect();
                 format!(
                     "{}({})",
                     self.gen_expr(callee, scope),
-                    args.iter()
-                        .map(|a| self.gen_expr(a.expr(), scope))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    self.gen_ordered(&ex, scope).join(", ")
                 )
             }
             ExprKind::Index { base, index } => format!(
@@ -1917,19 +1970,11 @@ impl Codegen {
                         .to_string();
                 }
                 // Python-floored modulo (CuNi spec); Go's % truncates.
+                let lr = self.gen_ordered(&[lhs, rhs], scope);
                 if matches!(op, BinOp::Mod) {
-                    return format!(
-                        "cuniMod({}, {})",
-                        self.gen_expr(lhs, scope),
-                        self.gen_expr(rhs, scope)
-                    );
+                    return format!("cuniMod({}, {})", lr[0], lr[1]);
                 }
-                format!(
-                    "({} {} {})",
-                    self.gen_expr(lhs, scope),
-                    go_binop(*op),
-                    self.gen_expr(rhs, scope)
-                )
+                format!("({} {} {})", lr[0], go_binop(*op), lr[1])
             }
             ExprKind::Unary { op, expr } => match op {
                 UnOp::Not => format!("(!{})", self.gen_expr(expr, scope)),
@@ -2104,30 +2149,38 @@ fn infer_list_elem_type(items: &[Expr]) -> Option<String> {
     // Every element with a literal shape must agree; elements whose type
     // this backend cannot see (names, calls) defer to those that it can,
     // so `[low, high, 0]` is []int and `[-1, 0]` is []int.
-    fn shape(e: &Expr) -> Option<String> {
-        match &e.kind {
-            ExprKind::Int(_) => Some("int".into()),
-            ExprKind::Dec(_) => Some("cuniDec".into()),
-            ExprKind::Time(_) => Some("cuniTime".into()),
-            ExprKind::Float(_) => Some("float64".into()),
-            ExprKind::Bool(_) => Some("bool".into()),
-            ExprKind::Str(_) | ExprKind::InterpStr(_) => Some("string".into()),
-            ExprKind::List(inner) => infer_list_elem_type(inner)
-                .filter(|t| t != "any")
-                .map(|t| format!("[]{t}")),
-            ExprKind::Unary { op: UnOp::Neg, expr } => shape(expr),
-            ExprKind::Unary { op: UnOp::Not, .. } => Some("bool".into()),
-            ExprKind::Binary { op, lhs, rhs } => match op {
-                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge
-                | BinOp::And | BinOp::Or => Some("bool".into()),
-                _ => shape(lhs).or_else(|| shape(rhs)),
-            },
-            _ => None,
-        }
+    let shape: fn(&Expr) -> Option<String> = literal_shape;
+    let refs: Vec<&Expr> = items.iter().collect();
+    infer_elem_type_refs(&refs, shape)
+}
+
+/// The Go type a literal-shaped expression clearly has, if any.
+fn literal_shape(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Int(_) => Some("int".into()),
+        ExprKind::Dec(_) => Some("cuniDec".into()),
+        ExprKind::Time(_) => Some("cuniTime".into()),
+        ExprKind::Float(_) => Some("float64".into()),
+        ExprKind::Bool(_) => Some("bool".into()),
+        ExprKind::Str(_) | ExprKind::InterpStr(_) => Some("string".into()),
+        ExprKind::List(inner) => infer_list_elem_type(inner)
+            .filter(|t| t != "any")
+            .map(|t| format!("[]{t}")),
+        ExprKind::Unary { op: UnOp::Neg, expr } => literal_shape(expr),
+        ExprKind::Unary { op: UnOp::Not, .. } => Some("bool".into()),
+        ExprKind::Binary { op, lhs, rhs } => match op {
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge
+            | BinOp::And | BinOp::Or => Some("bool".into()),
+            _ => literal_shape(lhs).or_else(|| literal_shape(rhs)),
+        },
+        _ => None,
     }
+}
+
+fn infer_elem_type_refs(items: &[&Expr], shape: fn(&Expr) -> Option<String>) -> Option<String> {
     items.first()?;
     let mut found: Option<String> = None;
-    for e in items {
+    for e in items.iter().copied() {
         if let Some(t) = shape(e) {
             match &found {
                 None => found = Some(t),
@@ -2140,35 +2193,96 @@ fn infer_list_elem_type(items: &[Expr]) -> Option<String> {
 }
 
 fn infer_map_kv_type(pairs: &[(Expr, Expr)]) -> Option<(String, String)> {
-    // Infer from ALL pairs: if value (or key) shapes differ, there is no
+    // Infer from ALL pairs: if key (or value) shapes differ, there is no
     // single Go map type — return None so the caller falls back to
     // map[any]any (heterogeneous maps are exactly what json.emit needs).
-    fn simple(kind: &ExprKind) -> &'static str {
-        match kind {
-            ExprKind::Int(_) => "int",
-            ExprKind::Float(_) => "float64",
-            ExprKind::Bool(_) => "bool",
-            ExprKind::Str(_) | ExprKind::InterpStr(_) => "string",
-            _ => "any",
+    // A key or value whose shape this backend cannot see counts as `any`
+    // (unlike list elements, it does not defer to the others). Negative
+    // literals and literal arithmetic are ints, so `{"a": 3, "b": -4}` is
+    // map[string]int (it used to be map[any]any, and `m["a"] + 1` did not
+    // compile).
+    fn simple(e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::List(_) | ExprKind::Map(_) => "any".into(),
+            _ => literal_shape(e).unwrap_or_else(|| "any".into()),
         }
     }
-    let mut kt: Option<&str> = None;
-    let mut vt: Option<&str> = None;
+    let mut kt: Option<String> = None;
+    let mut vt: Option<String> = None;
     for (k, v) in pairs {
-        let k2 = simple(&k.kind);
-        let v2 = simple(&v.kind);
-        match kt {
+        let k2 = simple(k);
+        let v2 = simple(v);
+        match &kt {
             None => kt = Some(k2),
-            Some(p) if p == k2 => {}
+            Some(p) if *p == k2 => {}
             _ => return None,
         }
-        match vt {
+        match &vt {
             None => vt = Some(v2),
-            Some(p) if p == v2 => {}
+            Some(p) if *p == v2 => {}
             _ => return None,
         }
     }
-    Some((kt.unwrap_or("any").to_string(), vt.unwrap_or("any").to_string()))
+    Some((kt.unwrap_or_else(|| "any".into()), vt.unwrap_or_else(|| "any".into())))
+}
+
+/// A call to a user function (or anything not known to be a pure builtin):
+/// it may write to a list or map it was given.
+fn has_effect_call(e: &Expr) -> bool {
+    const PURE: &[&str] = &[
+        "range", "abs", "min", "max", "dec_of_int", "int_of_dec", "parse_time",
+        "add_seconds", "days_between", "sha256",
+    ];
+    const PURE_METHODS: &[&str] = &["len", "slice", "split", "join", "trim", "contains"];
+    match &e.kind {
+        ExprKind::Call { callee, args } => {
+            let pure = match &callee.kind {
+                ExprKind::Ident(n) => PURE.contains(&n.as_str()),
+                ExprKind::Field { base, name } => {
+                    PURE_METHODS.contains(&name.as_str())
+                        || matches!(&base.kind, ExprKind::Ident(ns) if ns == "json" || ns == "time")
+                }
+                _ => false,
+            };
+            !pure || args.iter().any(|a| has_effect_call(a.expr()))
+                || matches!(&callee.kind, ExprKind::Field { base, .. } if has_effect_call(base))
+        }
+        _ => sub_exprs(e).into_iter().any(has_effect_call),
+    }
+}
+
+/// Reads list/map/struct contents, which a later call could change.
+fn reads_state(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Index { .. } | ExprKind::Field { .. } => true,
+        ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Field { .. }) => true,
+        _ => sub_exprs(e).into_iter().any(reads_state),
+    }
+}
+
+fn sub_exprs(e: &Expr) -> Vec<&Expr> {
+    match &e.kind {
+        ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+        ExprKind::Unary { expr, .. } => vec![expr],
+        ExprKind::Index { base, index } => vec![base, index],
+        ExprKind::Field { base, .. } => vec![base],
+        ExprKind::Call { callee, args } => {
+            let mut v: Vec<&Expr> = vec![callee];
+            v.extend(args.iter().map(|a| a.expr()));
+            v
+        }
+        ExprKind::List(xs) => xs.iter().collect(),
+        ExprKind::Map(ps) => ps.iter().flat_map(|(k, v)| [k, v]).collect(),
+        ExprKind::InterpStr(parts) => parts
+            .iter()
+            .filter_map(|p| match p {
+                StrPartExpr::Expr(x) => Some(x),
+                _ => None,
+            })
+            .collect(),
+        ExprKind::Unwrap { expr, .. } => vec![expr],
+        _ => vec![],
+    }
 }
 
 /// Capitalizes the first character — Go's `encoding/json` only sees exported

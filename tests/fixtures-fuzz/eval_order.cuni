@@ -1,0 +1,22 @@
+# Operands run left to right on every seat (found by differential fuzzing:
+# the c/cpp seats ran `f(1) + f(2)` right to left, and go ran a call before
+# a plain read such as `xs[0]` in the same expression).
+def f(a: int) -> int do
+    say(a)
+    ret a
+end
+def bump(xs: list<int>) -> int do
+    xs[0] = xs[0] + 100
+    ret 1
+end
+say(f(1) + f(2))
+say(f(3) - f(4) * f(5))
+say(max(f(6), f(7)))
+say([f(8), f(9)])
+say(`a=${f(10)} b=${f(11)}`)
+mut xs = [5]
+say(xs[0] + bump(xs))
+mut ys = [5]
+say([ys[0], bump(ys)])
+mut zs = [5]
+say(min(zs[0], bump(zs)))

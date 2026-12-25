@@ -11,6 +11,7 @@ pub fn generate(program: &Program) -> String {
         typs: HashSet::new(),
         enums: Vec::new(),
         in_main: false,
+        tmp: std::cell::Cell::new(0),
     };
     for item in &program.items {
         if let Item::Def(f) = item {
@@ -109,9 +110,33 @@ struct Gen {
     typs: HashSet<String>,
     enums: Vec<(String, Vec<String>)>,
     in_main: bool,
+    /// Counter for operand temporaries (see `seq`).
+    tmp: std::cell::Cell<u64>,
 }
 
 impl Gen {
+    /// CuNi evaluates operands left to right on every seat. C leaves the
+    /// order of function arguments and of initializer elements unspecified
+    /// (gcc evaluates arguments right to left), so a call such as
+    /// `f(1) + f(2)` printed `2` before `1`. Each operand is bound to a fresh
+    /// temporary, in source order, inside a GNU statement expression, and the
+    /// operation then reads the temporaries.
+    fn seq(&self, parts: Vec<String>, body: impl FnOnce(&[String]) -> String) -> String {
+        if parts.len() < 2 {
+            return body(&parts);
+        }
+        let mut decl = String::new();
+        let mut names = Vec::with_capacity(parts.len());
+        for p in parts {
+            let n = self.tmp.get();
+            self.tmp.set(n + 1);
+            let name = format!("__cuni_o{n}");
+            decl.push_str(&format!("Val {name} = {p}; "));
+            names.push(name);
+        }
+        format!("({{ {decl}{}; }})", body(&names))
+    }
+
     fn typ(&mut self, t: &TypDecl) {
         let args = t
             .fields
@@ -186,18 +211,22 @@ impl Gen {
                 }
             }
             StmtKind::Assign { target, value } => {
+                // Value first, then the collection, then the index: the
+                // interpreter's order (interp.rs), kept on every seat.
                 let v = self.expr(value);
                 match &target.kind {
                     ExprKind::Index { base, index } => {
                         let b = self.expr(base);
                         let i = self.expr(index);
-                        self.out
-                            .push_str(&format!("{pad}cuni_set_index({b}, {i}, {v});\n"));
+                        self.out.push_str(&format!(
+                            "{pad}{{ Val __cuni_v = {v}; Val __cuni_b = {b}; Val __cuni_i = {i}; cuni_set_index(__cuni_b, __cuni_i, __cuni_v); }}\n"
+                        ));
                     }
                     ExprKind::Field { base, name } => {
                         let b = self.expr(base);
-                        self.out
-                            .push_str(&format!("{pad}cuni_set_field({b}, \"{name}\", {v});\n"));
+                        self.out.push_str(&format!(
+                            "{pad}{{ Val __cuni_v = {v}; Val __cuni_b = {b}; cuni_set_field(__cuni_b, \"{name}\", __cuni_v); }}\n"
+                        ));
                     }
                     _ => {
                         let t = self.expr(target);
@@ -254,16 +283,18 @@ impl Gen {
                 self.out.push_str(&format!(
                     "{pad}    for (size_t __i = 0; __i < __it.o->n; __i++) {{\n"
                 ));
+                // A list gives index + element; a map gives key + value, and
+                // its keys alone in the one-name form (same as py/go/java).
                 if let Some(v) = &binding.1 {
                     self.out.push_str(&format!(
-                        "{pad}        Val {} = V_int((long long)__i);\n",
+                        "{pad}        Val {} = __it.k == K_MAP ? cuni_key_val(__it.o->keys[__i]) : V_int((long long)__i);\n",
                         binding.0
                     ));
                     self.out
                         .push_str(&format!("{pad}        Val {v} = __it.o->items[__i];\n"));
                 } else {
                     self.out.push_str(&format!(
-                        "{pad}        Val {} = __it.o->items[__i];\n",
+                        "{pad}        Val {} = __it.k == K_MAP ? cuni_key_val(__it.o->keys[__i]) : __it.o->items[__i];\n",
                         binding.0
                     ));
                 }
@@ -331,15 +362,23 @@ impl Gen {
                 if xs.is_empty() {
                     "V_list(0)".into()
                 } else {
-                    let inner = xs
-                        .iter()
-                        .map(|x| self.expr(x))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!(
-                        "({{ Val __xs[] = {{ {inner} }}; cuni_list_build({}u, __xs); }})",
-                        xs.len()
-                    )
+                    // Elements bound in order first: C initializer lists are
+                    // not sequenced.
+                    let parts = xs.iter().map(|x| self.expr(x)).collect::<Vec<_>>();
+                    let n = xs.len();
+                    if parts.len() < 2 {
+                        format!(
+                            "({{ Val __xs[] = {{ {} }}; cuni_list_build({n}u, __xs); }})",
+                            parts.join(", ")
+                        )
+                    } else {
+                        self.seq(parts, |t| {
+                            format!(
+                                "({{ Val __xs[] = {{ {} }}; cuni_list_build({n}u, __xs); }})",
+                                t.join(", ")
+                            )
+                        })
+                    }
                 }
             }
             ExprKind::Map(pairs) => {
@@ -348,7 +387,9 @@ impl Gen {
                 let sets = pairs
                     .iter()
                     .map(|(k, v)| {
-                        format!("cuni_map_set(&__m, {}, {})", self.expr(k), self.expr(v))
+                        self.seq(vec![self.expr(k), self.expr(v)], |t| {
+                            format!("cuni_map_set(&__m, {}, {})", t[0], t[1])
+                        })
                     })
                     .collect::<Vec<_>>()
                     .join("; ");
@@ -362,8 +403,7 @@ impl Gen {
                             let a = args
                                 .iter()
                                 .map(|x| self.expr(x.expr()))
-                                .collect::<Vec<_>>()
-                                .join(", ");
+                                .collect::<Vec<_>>();
                             let f = match (ns.as_str(), name.as_str()) {
                                 ("json", "parse") => "cuni_json_parse",
                                 ("json", "emit") => "cuni_json_emit",
@@ -371,7 +411,7 @@ impl Gen {
                                 ("time", "parts") => "cuni_time_parts",
                                 _ => "cuni_stdlib_unknown",
                             };
-                            return format!("{f}({a})");
+                            return self.seq(a, |t| format!("{f}({})", t.join(", ")));
                         }
                     }
                     if name == "push" {
@@ -388,37 +428,29 @@ impl Gen {
                         return format!("cuni_len({})", self.expr(base));
                     }
                     if name == "slice" && args.len() == 2 {
-                        return format!(
-                            "cuni_slice({}, {}, {})",
-                            self.expr(base),
-                            self.expr(args[0].expr()),
-                            self.expr(args[1].expr())
+                        return self.seq(
+                            vec![self.expr(base), self.expr(args[0].expr()), self.expr(args[1].expr())],
+                            |t| format!("cuni_slice({}, {}, {})", t[0], t[1], t[2]),
                         );
                     }
                     // Wave-1 string ops (docs/STDLIB.md §3).
                     if name == "split" && args.len() == 1 {
-                        return format!(
-                            "cuni_split({}, {})",
-                            self.expr(base),
-                            self.expr(args[0].expr())
-                        );
+                        return self.seq(vec![self.expr(base), self.expr(args[0].expr())], |t| {
+                            format!("cuni_split({}, {})", t[0], t[1])
+                        });
                     }
                     if name == "join" && args.len() == 1 {
-                        return format!(
-                            "cuni_join({}, {})",
-                            self.expr(base),
-                            self.expr(args[0].expr())
-                        );
+                        return self.seq(vec![self.expr(base), self.expr(args[0].expr())], |t| {
+                            format!("cuni_join({}, {})", t[0], t[1])
+                        });
                     }
                     if name == "trim" && args.is_empty() {
                         return format!("cuni_trim({})", self.expr(base));
                     }
                     if name == "contains" && args.len() == 1 {
-                        return format!(
-                            "cuni_contains({}, {})",
-                            self.expr(base),
-                            self.expr(args[0].expr())
-                        );
+                        return self.seq(vec![self.expr(base), self.expr(args[0].expr())], |t| {
+                            format!("cuni_contains({}, {})", t[0], t[1])
+                        });
                     }
                 }
                 if let ExprKind::Ident(n) = &callee.kind {
@@ -440,9 +472,8 @@ impl Gen {
                         let a = args
                             .iter()
                             .map(|x| self.expr(x.expr()))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        return format!("{mapped}({a})");
+                            .collect::<Vec<_>>();
+                        return self.seq(a, |t| format!("{mapped}({})", t.join(", ")));
                     }
                 }
                 let c = self.expr(callee);
@@ -451,21 +482,20 @@ impl Gen {
                         let a = args
                             .iter()
                             .map(|x| self.expr(x.expr()))
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        return format!("{n}({a})");
+                            .collect::<Vec<_>>();
+                        return self.seq(a, |t| format!("{n}({})", t.join(", ")));
                     }
                 }
                 let a = args
                     .iter()
                     .map(|x| self.expr(x.expr()))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("{c}({a})")
+                    .collect::<Vec<_>>();
+                self.seq(a, |t| format!("{c}({})", t.join(", ")))
             }
-            ExprKind::Index { base, index } => {
-                format!("cuni_index({}, {})", self.expr(base), self.expr(index))
-            }
+            ExprKind::Index { base, index } => self.seq(
+                vec![self.expr(base), self.expr(index)],
+                |t| format!("cuni_index({}, {})", t[0], t[1]),
+            ),
             ExprKind::Field { base, name } => {
                 format!("cuni_get({}, \"{}\")", self.expr(base), name)
             }
@@ -482,31 +512,44 @@ impl Gen {
                 if pieces.is_empty() {
                     "V_str(\"\")".into()
                 } else {
-                    let mut acc = pieces[0].clone();
-                    for p in pieces.iter().skip(1) {
-                        acc = format!("cuni_concat({acc}, {p})");
-                    }
-                    acc
+                    self.seq(pieces, |t| {
+                        let mut acc = t[0].clone();
+                        for p in t.iter().skip(1) {
+                            acc = format!("cuni_concat({acc}, {p})");
+                        }
+                        acc
+                    })
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => {
                 let l = self.expr(lhs);
                 let r = self.expr(rhs);
-                match op {
-                    BinOp::Add => format!("cuni_add({l}, {r})"),
-                    BinOp::Sub => format!("cuni_sub({l}, {r})"),
-                    BinOp::Mul => format!("cuni_mul({l}, {r})"),
-                    BinOp::Div => format!("cuni_div({l}, {r})"),
-                    BinOp::Mod => format!("cuni_mod({l}, {r})"),
-                    BinOp::Eq => format!("V_bool(cuni_eq({l}, {r}))"),
-                    BinOp::Ne => format!("V_bool(!cuni_eq({l}, {r}))"),
-                    BinOp::Lt => format!("V_bool(cuni_cmp({l}, {r}) < 0)"),
-                    BinOp::Gt => format!("V_bool(cuni_cmp({l}, {r}) > 0)"),
-                    BinOp::Le => format!("V_bool(cuni_cmp({l}, {r}) <= 0)"),
-                    BinOp::Ge => format!("V_bool(cuni_cmp({l}, {r}) >= 0)"),
-                    BinOp::And => format!("V_bool(cuni_truthy({l}) && cuni_truthy({r}))"),
-                    BinOp::Or => format!("V_bool(cuni_truthy({l}) || cuni_truthy({r}))"),
+                // `and` / `or` short-circuit through `&&` / `||`, which C
+                // already sequences left to right.
+                if matches!(op, BinOp::And | BinOp::Or) {
+                    return match op {
+                        BinOp::And => format!("V_bool(cuni_truthy({l}) && cuni_truthy({r}))"),
+                        _ => format!("V_bool(cuni_truthy({l}) || cuni_truthy({r}))"),
+                    };
                 }
+                let opv = *op;
+                self.seq(vec![l, r], move |t| {
+                    let (l, r) = (&t[0], &t[1]);
+                    match opv {
+                        BinOp::Add => format!("cuni_add({l}, {r})"),
+                        BinOp::Sub => format!("cuni_sub({l}, {r})"),
+                        BinOp::Mul => format!("cuni_mul({l}, {r})"),
+                        BinOp::Div => format!("cuni_div({l}, {r})"),
+                        BinOp::Mod => format!("cuni_mod({l}, {r})"),
+                        BinOp::Eq => format!("V_bool(cuni_eq({l}, {r}))"),
+                        BinOp::Ne => format!("V_bool(!cuni_eq({l}, {r}))"),
+                        BinOp::Lt => format!("V_bool(cuni_cmp({l}, {r}) < 0)"),
+                        BinOp::Gt => format!("V_bool(cuni_cmp({l}, {r}) > 0)"),
+                        BinOp::Le => format!("V_bool(cuni_cmp({l}, {r}) <= 0)"),
+                        BinOp::Ge => format!("V_bool(cuni_cmp({l}, {r}) >= 0)"),
+                        BinOp::And | BinOp::Or => unreachable!(),
+                    }
+                })
             }
             ExprKind::Unary { op, expr } => match op {
                 UnOp::Not => format!("V_bool(!cuni_truthy({}))", self.expr(expr)),
@@ -817,6 +860,30 @@ static void cuni_set(Val *s, const char *key, Val val) {
     s->o->items[s->o->n] = val;
     s->o->n++;
 }
+/* Map keys are stored as strings. An int key (allowed by the front end and
+   by the py/go/js/ts/java seats) is stored behind a tag no CuNi string
+   literal can produce and decoded wherever a key leaves the map, so `{1: 2}`
+   and `{"1": 2}` stay distinct. json.emit still refuses non-string keys. */
+#define CUNI_INT_KEY "\x01" "cuni-int:"
+static void cuni_panic(const char *msg);
+static const char *cuni_map_key(Val key) {
+    if (key.k == K_STR && key.s) return key.s;
+    if (key.k == K_INT) {
+        char buf[64];
+        snprintf(buf, sizeof buf, CUNI_INT_KEY "%lld", key.i);
+        return strdup(buf);
+    }
+    cuni_panic("map keys must be strings or ints");
+    return "";
+}
+static int cuni_is_int_key(const char *k) { return strncmp(k, CUNI_INT_KEY, sizeof(CUNI_INT_KEY) - 1) == 0; }
+/* the key as the program sees it */
+static Val cuni_key_val(const char *k) {
+    if (cuni_is_int_key(k)) { Val v = V_none(); v.k = K_INT; v.i = atoll(k + sizeof(CUNI_INT_KEY) - 1); return v; }
+    return V_str(k);
+}
+/* canonical print order: by the key's printed form (docs/STDLIB.md §5) */
+static const char *cuni_key_sort(const char *k) { return cuni_is_int_key(k) ? k + sizeof(CUNI_INT_KEY) - 1 : k; }
 static Val cuni_get(Val s, const char *key) {
     for (size_t i = 0; s.o && i < s.o->n; i++) {
         if (s.o->keys && s.o->keys[i] && strcmp(s.o->keys[i], key) == 0) return s.o->items[i];
@@ -832,9 +899,9 @@ static Val cuni_index(Val s, Val idx) {
         return s.o->items[i];
     }
     if (s.k == K_MAP) {
-        if (idx.k != K_STR || !idx.s) cuni_panic("map keys must be strings");
+        const char *ks = cuni_map_key(idx);
         for (size_t i = 0; i < s.o->n; i++)
-            if (strcmp(s.o->keys[i], idx.s) == 0) return s.o->items[i];
+            if (strcmp(s.o->keys[i], ks) == 0) return s.o->items[i];
         cuni_panic("map key not found");
     }
     return V_none();
@@ -1058,7 +1125,7 @@ static char *cuni_repr_c(Val a) {
         if (a.k == K_MAP)
             for (size_t i = 1; i < n; i++) {
                 size_t t0 = ord[i], j = i;
-                while (j > 0 && strcmp(a.o->keys[ord[j-1]], a.o->keys[t0]) > 0) { ord[j] = ord[j-1]; j--; }
+                while (j > 0 && strcmp(cuni_key_sort(a.o->keys[ord[j-1]]), cuni_key_sort(a.o->keys[t0])) > 0) { ord[j] = ord[j-1]; j--; }
                 ord[j] = t0;
             }
         for (size_t ii = 0; ii < n; ii++) {
@@ -1066,7 +1133,7 @@ static char *cuni_repr_c(Val a) {
             char *t;
             if (ii) { t = cuni_sdup2(acc, ", "); free(acc); acc = t; }
             if (a.k == K_MAP) {
-                char *k = cuni_repr_str(a.o->keys[i]);
+                char *k = cuni_repr_c(cuni_key_val(a.o->keys[i]));
                 t = cuni_sdup2(acc, k); free(acc); free(k); acc = t;
                 t = cuni_sdup2(acc, ": "); free(acc); acc = t;
             }
@@ -1129,14 +1196,14 @@ static void cuni_panic(const char *msg) {
 static Val V_map(void) { Val v = V_none(); v.k = K_MAP; v.o = cuni_obj(); return v; }
 /* Duplicate keys: last wins, first position kept (docs/STDLIB.md §1.2). */
 static void cuni_map_set(Val *m, Val key, Val val) {
-    if (key.k != K_STR || !key.s) cuni_panic("map keys must be strings");
+    const char *ks = cuni_map_key(key);
     for (size_t i = 0; i < m->o->n; i++) {
-        if (m->o->keys && m->o->keys[i] && strcmp(m->o->keys[i], key.s) == 0) {
+        if (m->o->keys && m->o->keys[i] && strcmp(m->o->keys[i], ks) == 0) {
             m->o->items[i] = val;
             return;
         }
     }
-    cuni_set(m, key.s, val);
+    cuni_set(m, ks, val);
 }
 static Val cuni_strn(const char *s, size_t len) {
     char *p = (char*)malloc(len + 1);
@@ -1434,6 +1501,8 @@ static void cuni_j_write(Val v, CuniCBuf *out) {
             cuni_cbuf_c(out, ']');
             break;
         case K_MAP: {
+            for (i = 0; i < v.o->n; i++)
+                if (cuni_is_int_key(v.o->keys[i])) cuni_panic("json.emit: map keys must be strings");
             /* keys sorted in byte order */
             size_t *idx = (size_t*)malloc(v.o->n * sizeof(size_t));
             if (!idx && v.o->n) cuni_panic("out of memory");

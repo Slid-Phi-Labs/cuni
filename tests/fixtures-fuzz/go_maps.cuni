@@ -1,0 +1,15 @@
+# go: a map literal with a negative value is map[string]int (it used to be
+# map[any]any, and arithmetic on its values did not compile); unused
+# variables and loop variables compile.
+mut m = {"a": 3, "b": -4, "c": 10}
+mut unused = 7
+mut s = m["a"] + m["b"] * 2
+if m["c"] > s do
+    say(m["c"] - s)
+end
+for k in range(3) do
+    say(m["a"])
+end
+m["b"] = m["b"] + 1
+say(m["b"])
+say(s)

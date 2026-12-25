@@ -1123,9 +1123,16 @@ impl Codegen {
                         self.line(indent, &format!("{} = {};", name, v.code));
                         Ok(())
                     }
+                    // Value first, then the target (interp.rs order). Java
+                    // evaluates the receiver and index of `a.set(i, v)` and
+                    // the object of `a.f = v` before `v`, so the value is
+                    // bound to a local first.
                     ExprKind::Field { base, name } => {
                         let b = self.gen_expr(base)?;
-                        self.line(indent, &format!("{}.{} = {};", b.code, name, v.code));
+                        self.line(
+                            indent,
+                            &format!("{{ final var __cuniV = {}; {}.{} = __cuniV; }}", v.code, b.code, name),
+                        );
                         Ok(())
                     }
                     ExprKind::Index { base, index } => {
@@ -1135,14 +1142,17 @@ impl Codegen {
                             JTy::List(_) => {
                                 self.line(
                                     indent,
-                                    &format!("{}.set((int) (long) ({}), {});", b.code, ix.code, v.code),
+                                    &format!(
+                                        "{{ final var __cuniV = {}; {}.set((int) (long) ({}), __cuniV); }}",
+                                        v.code, b.code, ix.code
+                                    ),
                                 );
                                 Ok(())
                             }
                             JTy::Map(_, _) => {
                                 self.line(
                                     indent,
-                                    &format!("{}.put({}, {});", b.code, ix.code, v.code),
+                                    &format!("{{ final var __cuniV = {}; {}.put({}, __cuniV); }}", v.code, b.code, ix.code),
                                 );
                                 Ok(())
                             }

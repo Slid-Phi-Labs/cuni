@@ -1,0 +1,19 @@
+# `target = value` computes the value first, then the target (the
+# interpreter's order). rs/java/js/ts used to compute the index first.
+def g(xs: list<int>) -> int do
+    xs[0] = 1
+    ret 5
+end
+mut xs = [0, 0]
+xs[xs[0]] = g(xs)
+say(xs)
+mut ws = [5, 0]
+ws[ws[0] % 2] = g(ws)
+say(ws)
+def h(m: map<str, int>) -> int do
+    m["k"] = 7
+    ret 3
+end
+mut m = {"k": 1, "j": 2}
+m["k"] = h(m) + m["k"]
+say(m)

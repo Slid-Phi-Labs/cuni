@@ -1,0 +1,10 @@
+# Int map keys: accepted by the front end and the py/go/js/ts/java seats;
+# rs/c/cpp used to stop at runtime ("map keys must be strings").
+mut m = {3: 1, 10: 2, -4: 7, 0: 5}
+m[3] = m[0] + m[10]
+m[99] = m[-4]
+say(m)
+say(m[3] + m[99])
+mut s = {"1": 1}
+s["2"] = 2
+say(s)

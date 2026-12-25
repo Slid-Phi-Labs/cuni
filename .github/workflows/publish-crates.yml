@@ -10,7 +10,7 @@ jobs:
   crates:
     name: cargo publish
     runs-on: ubuntu-latest
-    if: github.repository == 'ceedot-rock/cuni'
+    if: github.repository == 'Slid-Phi-Labs/cuni'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
